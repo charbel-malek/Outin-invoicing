@@ -122,7 +122,7 @@ tfoot td{font-weight:650;background:#fafbfc;border-top:1px solid var(--line)}
 .login h1{margin:0 0 4px;font-size:21px}
 /* invoice document */
 .doc-wrap{background:#e9edf2;padding:24px;border-radius:var(--r);overflow-x:auto}
-.invdoc{background:#fff;width:100%;max-width:820px;margin:0 auto;padding:44px 48px;box-shadow:0 2px 12px rgba(0,0,0,.08);color:#1b2430;font-size:12.5px;line-height:1.45}
+.invdoc{background:#fff;width:100%;max-width:210mm;min-height:297mm;margin:0 auto;padding:16mm 15mm;box-shadow:0 2px 12px rgba(0,0,0,.08);color:#1b2430;font-size:12.5px;line-height:1.45}
 .invdoc .top{display:flex;justify-content:space-between;gap:24px;align-items:flex-start}
 .invdoc .co b{font-size:16px;display:block;color:var(--navy)}
 .invdoc .co div{white-space:pre-line;color:#4a5868}
@@ -185,7 +185,7 @@ tfoot td{font-weight:650;background:#fafbfc;border-top:1px solid var(--line)}
   .kpis{grid-template-columns:1fr 1fr;gap:10px}
   .kpi{padding:11px 12px}
   td,th{padding:9px 8px}
-  .invdoc{padding:24px 18px}
+  .invdoc{padding:24px 18px;min-height:0}
   .invdoc .parties,.invdoc .foot{flex-direction:column;gap:14px}
   .doc-wrap{padding:8px}
   .hide-m{display:none}
@@ -195,9 +195,16 @@ tfoot td{font-weight:650;background:#fafbfc;border-top:1px solid var(--line)}
   .side,.mobnav,.ph,.noprint,.banner,.toast{display:none!important}
   .main{padding:0}
   .doc-wrap{background:#fff;padding:0}
-  .invdoc{box-shadow:none;max-width:none;padding:0}
+  .invdoc{box-shadow:none;max-width:none;min-height:0;padding:0;width:auto}
   .invdoc table.items th,.invdoc .totals tr.grand td,.invdoc .grp td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   @page{margin:14mm}
+  .invdoc .parties,.invdoc .foot{flex-direction:row!important;gap:30px!important}
+  .invdoc{font-size:11.5px}
+  .invdoc .parties{margin:20px 0 14px}
+  .invdoc .summary{margin-top:14px}
+  .invdoc .foot{margin-top:16px}
+  .invdoc .thanks{margin-top:18px}
+  .invdoc .summary,.invdoc table.items tr,.invdoc .totals{break-inside:avoid}
   body.print-report{font-size:11px}
   body.print-report *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body.print-report .ph{display:flex!important;margin-bottom:10px}
@@ -566,7 +573,7 @@ function invoiceDoc(inv) {
   const period = inv.periodFrom || inv.periodTo ? `<tr><td>Period</td><td>${fmtDate(inv.periodFrom)} – ${fmtDate(inv.periodTo)}</td></tr>` : '';
   return `<div class="invdoc">
     <div class="top"><div class="co">${s.logo ? `<img class="logo" src="${s.logo}" alt="">` : ''}<b>${esc(s.companyName)}</b><div>${esc(s.companyAddress)}</div><div>${[s.companyEmail, s.companyPhone, s.companyWeb].filter(Boolean).map(esc).join(' · ')}</div>${s.companyTaxId ? `<div>Tax / Reg. no.: ${esc(s.companyTaxId)}</div>` : ''}</div>
-      <div class="ttl"><h2>INVOICE</h2><table class="meta"><tr><td>Invoice no.</td><td><b>${esc(inv.number)}</b></td></tr><tr><td>Date</td><td>${fmtDate(inv.issueDate)}</td></tr>${inv.dueDate ? `<tr><td>Due date</td><td>${fmtDate(inv.dueDate)}</td></tr>` : `<tr><td>Terms</td><td>${num(inv.termsDays)} days</td></tr>`}${period}</table>${st === 'paid' ? '<div class="stamp">PAID</div>' : st === 'void' ? '<div class="stamp void">VOID</div>' : ''}</div></div>
+      <div class="ttl"><h2>INVOICE</h2><table class="meta"><tr><td>Invoice no.</td><td><b>${esc(inv.number)}</b></td></tr><tr><td>Date</td><td>${fmtDate(inv.issueDate)}</td></tr><tr><td>Terms</td><td>${num(inv.termsDays)} calendar days</td></tr><tr><td>Due date</td><td><b>${fmtDate(inv.dueDate || addDays(inv.issueDate || todayISO(), inv.termsDays))}</b></td></tr>${period}</table>${st === 'paid' ? '<div class="stamp">PAID</div>' : st === 'void' ? '<div class="stamp void">VOID</div>' : ''}</div></div>
     <div class="parties"><div><div class="lbl">Bill to</div><b>${esc(c.name || '')}</b>${c.contact ? `<div>Attn: ${esc(c.contact)}</div>` : ''}<div class="pre">${esc(c.address || '')}</div>${c.email ? `<div>${esc(c.email)}</div>` : ''}${c.taxId ? `<div>Tax no.: ${esc(c.taxId)}</div>` : ''}</div>
       <div><div class="lbl">Project</div><b>${esc(p.name || '')}</b>${p.code ? `<div>Ref: ${esc(p.code)}</div>` : ''}${p.location ? `<div>${esc(p.location)}</div>` : ''}${inv.poRef || p.poRef ? `<div>Client PO / contract ref.: ${esc(inv.poRef || p.poRef)}</div>` : ''}</div></div>
     <table class="items"><thead><tr><th style="width:28px">#</th><th>Description</th><th class="num">Item value (${cur})</th><th class="num">% invoiced</th><th class="num">Amount (${cur})</th></tr></thead><tbody>${rows}</tbody></table>
@@ -633,7 +640,7 @@ function viewEditor(pid, iid) {
     dupNote + `<div class="card"><div class="card-b"><div class="fgrid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
       <div class="f"><label>Invoice number</label><input value="${esc(E.number)}" data-input="ed-f" data-f="number"></div>
       <div class="f"><label>Invoice date</label><input type="date" value="${E.issueDate}" data-input="ed-f" data-f="issueDate"></div>
-      <div class="f"><label>Payment terms (days)</label><input type="number" value="${E.termsDays}" data-input="ed-f" data-f="termsDays"></div>
+      <div class="f"><label>Payment terms (calendar days)</label><input type="number" value="${E.termsDays}" data-input="ed-f" data-f="termsDays"></div>
       <div class="f"><label>Period from (optional)</label><input type="date" value="${E.periodFrom || ''}" data-input="ed-f" data-f="periodFrom"></div>
       <div class="f"><label>Period to (optional)</label><input type="date" value="${E.periodTo || ''}" data-input="ed-f" data-f="periodTo"></div>
       <div class="f"><label>Client PO / contract ref.</label><input value="${esc(E.poRef || '')}" data-input="ed-f" data-f="poRef"></div>
@@ -1271,12 +1278,12 @@ function openCO(pid, coid) {
 }
 function openSend(id, editOnly) {
   const inv = getInvoice(id); const sent = inv.sentDate || todayISO();
-  const m = modal(editOnly ? 'Edit sent / due dates' : 'Mark invoice as sent', `<p class="muted" style="margin-top:0">The payment countdown starts from the sent date.</p><div class="fgrid">${fi('sentDate', 'Sent to client on', sent, 'date')}${fi('termsDays', 'Payment terms (days)', inv.termsDays ?? S.settings.defaultTermsDays, 'number')}${fi('dueDate', 'Payment due by', inv.dueDate || addDays(sent, inv.termsDays ?? S.settings.defaultTermsDays), 'date')}</div>`, editOnly ? 'Save' : 'Mark as sent', async v => {
+  const m = modal(editOnly ? 'Edit sent / due dates' : 'Mark invoice as sent', `<p class="muted" style="margin-top:0">The due date is the invoice date plus the payment terms (calendar days). You can change it if needed.</p><div class="fgrid">${fi('sentDate', 'Sent to client on', sent, 'date')}${fi('termsDays', 'Payment terms (days)', inv.termsDays ?? S.settings.defaultTermsDays, 'number')}${fi('dueDate', 'Payment due by', inv.dueDate || addDays(inv.issueDate || sent, inv.termsDays ?? S.settings.defaultTermsDays), 'date')}</div>`, editOnly ? 'Save' : 'Mark as sent', async v => {
     if (!v.sentDate || !v.dueDate) { toast('Dates are required', 'err'); return false; }
     await put('invoice', Object.assign({}, inv, { status: 'sent', sentDate: v.sentDate, dueDate: v.dueDate, termsDays: num(v.termsDays) })); toast(editOnly ? 'Saved' : 'Marked as sent — countdown started');
   });
   const s = m.querySelector('[name=sentDate]'), t = m.querySelector('[name=termsDays]'), d = m.querySelector('[name=dueDate]');
-  const upd = () => { if (s.value) d.value = addDays(s.value, t.value); }; s.oninput = upd; t.oninput = upd;
+  const upd = () => { d.value = addDays(inv.issueDate || s.value || todayISO(), t.value); }; t.oninput = upd;
 }
 function openPay(id) {
   const inv = getInvoice(id);
@@ -1359,7 +1366,9 @@ const ACT = {
     const done = () => { document.body.classList.remove('print-report'); st.textContent = ''; window.removeEventListener('afterprint', done); };
     window.addEventListener('afterprint', done); setTimeout(() => window.print(), 50);
   },
-  print: () => { if (EMBEDDED && !CLOUD) return toast('Print / Save as PDF works in the deployed app (browser print dialog).'); window.print(); },
+  print: () => {
+    let st = document.getElementById('pagesize'); if (!st) { st = document.createElement('style'); st.id = 'pagesize'; document.head.appendChild(st); }
+    if (!(EMBEDDED && !CLOUD)) { st.textContent = '@page{size:A4 portrait;margin:14mm 14mm 12mm}'; const done = () => { st.textContent = ''; window.removeEventListener('afterprint', done); }; window.addEventListener('afterprint', done); } if (EMBEDDED && !CLOUD) return toast('Print / Save as PDF works in the deployed app (browser print dialog).'); window.print(); },
   'ed-rest': el => { const E = UI.editor, p = getProject(E.projectId); const rem = r2(100 - taskInvoicedPct(p.id, el.dataset.tid, E.id)); E.pcts[el.dataset.tid] = rem; const inp = document.querySelector(`[data-input="ed-pct"][data-tid="${el.dataset.tid}"]`); if (inp) inp.value = rem; updateEditorTotals(); },
   'ed-xadd': () => { UI.editor.extras.push({ id: uid(), description: '', amount: '' }); rerender(); },
   'ed-xdel': el => { UI.editor.extras.splice(num(el.dataset.k), 1); rerender(); },
