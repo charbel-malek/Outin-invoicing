@@ -1,0 +1,32 @@
+name: Payment reminders
+on:
+  schedule:
+    - cron: '7 12 * * 1-5'   # weekdays ~7:07 am Toronto (12:07 UTC; ~8:07 am in summer)
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Send an email even if nothing is due (for testing)'
+        type: boolean
+        default: true
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm install --omit=dev
+        working-directory: reminders
+      - run: node remind.mjs
+        working-directory: reminders
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          MAIL_FROM: ${{ secrets.MAIL_FROM }}
+          NOTIFY_TO: ${{ secrets.NOTIFY_TO }}
+          APP_URL: ${{ secrets.APP_URL }}
+          FORCE_SEND: ${{ github.event.inputs.force }}
