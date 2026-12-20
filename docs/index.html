@@ -1014,7 +1014,25 @@ function quoteToProject(id) {
 }
 
 /* ---------- reading payment breakdowns from documents ---------- */
-const LIBS = { pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', pdfWorker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js', zip: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js' };
+const LIBS = { pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', pdfWorker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js', zip: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js',
+  ocr: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js', ocrWorker: 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',
+  ocrCore: 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1', ocrLang: 'https://cdn.jsdelivr.net/npm/@tesseract.js-data/eng@1.0.0/4.0.0_best_int' };
+let ocrWorkerP = null;
+async function ocrWorker(status) {
+  await loadScript(LIBS.ocr);
+  if (!ocrWorkerP) ocrWorkerP = window.Tesseract.createWorker('eng', 1, { workerPath: LIBS.ocrWorker, corePath: LIBS.ocrCore, langPath: LIBS.ocrLang,
+    logger: m => { if (ocrWorkerP && ocrWorkerP.onStatus && m.status) ocrWorkerP.onStatus(m); } }).catch(e => { ocrWorkerP = null; throw e; });
+  ocrWorkerP.onStatus = status;
+  return ocrWorkerP;
+}
+async function ocrImages(images, status) {
+  status && status('Loading text recognition…');
+  const w = await ocrWorker(m => { if (m.status === 'recognizing text') status && status(`Recognising page ${ocrPage}/${images.length}… ${Math.round((m.progress || 0) * 100)}%`); else if (/load|initiali/i.test(m.status)) status && status('Loading text recognition…'); });
+  const out = [];
+  for (let i = 0; i < images.length; i++) { ocrPage = i + 1; const { data } = await w.recognize(images[i]); out.push(data.text || ''); }
+  return out.join('\n');
+}
+let ocrPage = 1;
 const loadedLibs = {};
 function loadScript(src) { return loadedLibs[src] || (loadedLibs[src] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => { delete loadedLibs[src]; rej(new Error('Could not load the document reader — check the internet connection')); }; document.head.appendChild(s); })); }
 async function fileBlob(f) {
@@ -1043,7 +1061,7 @@ function emlToText(raw) {
   const subj = (h.match(/^subject:\s*(.*)$/im) || [])[1] || '';
   return (subj ? subj + '\n' : '') + walk(h, b);
 }
-async function textFromBlob(blob, name) {
+async function textFromBlob(blob, name, status) {
   const n = (name || '').toLowerCase();
   if (n.endsWith('.pdf') || blob.type === 'application/pdf') {
     await loadScript(LIBS.pdf); const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = LIBS.pdfWorker;
@@ -1053,9 +1071,21 @@ async function textFromBlob(blob, name) {
       tc.items.forEach(it => { if (!it.str || !it.str.trim()) return; const y = it.transform[5], x = it.transform[4]; let r = rows.find(r => Math.abs(r.y - y) < 3); if (!r) { r = { y, parts: [] }; rows.push(r); } r.parts.push({ x, s: it.str }); });
       rows.sort((a, b) => b.y - a.y).forEach(r => lines.push(r.parts.sort((a, b) => a.x - b.x).map(p => p.s).join(' ')));
     }
-    const t = lines.join('\n'); if (!t.trim()) throw new Error('This PDF has no readable text (it is probably a scan). Paste the payment terms as text instead, or add the items manually.');
-    return t;
+    const t = lines.join('\n');
+    if (t.replace(/\s/g, '').length > 40) return t;
+    // scanned / image PDF → render pages and run OCR
+    const pages = Math.min(pdf.numPages, 12), canvases = [];
+    for (let i = 1; i <= pages; i++) {
+      status && status(`Preparing page ${i}/${pages}…`);
+      const pg = await pdf.getPage(i); const vp0 = pg.getViewport({ scale: 1 }); const scale = Math.min(2.5, 2200 / Math.max(vp0.width, vp0.height)); const vp = pg.getViewport({ scale });
+      const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      await pg.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise; canvases.push(c);
+    }
+    const o = await ocrImages(canvases, status);
+    if (!o.replace(/\s/g, '').length) throw new Error('Could not recognise any text in this PDF. Paste the payment terms as text instead, or add the items manually.');
+    return o;
   }
+  if (/\.(png|jpe?g|webp|bmp|gif)$/.test(n) || /^image\//.test(blob.type)) { const img = await createImageBitmap(blob); const c = document.createElement('canvas'); const k = Math.min(1, 2600 / Math.max(img.width, img.height)); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); return ocrImages([c], status); }
   if (n.endsWith('.docx')) {
     await loadScript(LIBS.zip); const zip = await window.JSZip.loadAsync(await blob.arrayBuffer()); const f = zip.file('word/document.xml'); if (!f) throw new Error('Could not read this Word file');
     const xml = await f.async('string');
@@ -1108,7 +1138,7 @@ function openExtract(pid, gid) {
   let found = [];
   const m = modal(`Read payment breakdown — ${esc(gName)}`, `<p class="muted" style="margin-top:0">Pick the approved quotation, contract or email. The platform finds the payment percentages; you check them before anything is added.</p>
     <div class="f"><label>Read from</label><select data-src>${srcs.map(s => `<option value="${s.key}">${esc(s.label)}</option>`).join('')}<option value="upload">Upload a file (PDF, Word .docx, email .eml)…</option><option value="paste">Paste text (email, contract clause)…</option></select></div>
-    <div data-upl style="margin-top:10px;display:none"><input type="file" data-xfile accept=".pdf,.docx,.eml,.txt,.htm,.html,.msg,.doc"><div class="hint">The file is also saved under this project's Contract documents.</div></div>
+    <div data-upl style="margin-top:10px;display:none"><input type="file" data-xfile accept=".pdf,.docx,.eml,.txt,.htm,.html,.msg,.doc,.jpg,.jpeg,.png,.webp"><div class="hint">The file is also saved under this project's Contract documents. Scanned PDFs and photos are read with text recognition (about 10–30 seconds per page).</div></div>
     <div data-pst class="f" style="margin-top:10px;display:none"><textarea data-xtext style="min-height:110px" placeholder="e.g. 20% upon shop drawings submission, 10% upon approval, 5% on MTO release, 30% fabrication drawings…"></textarea></div>
     <div style="margin-top:12px"><button type="button" class="btn" data-read>Read payment terms</button></div><div data-res style="margin-top:14px"></div>`, 'Add selected items', async () => {
     const rows = [...m.querySelectorAll('[data-row]')].map(r => ({ on: r.querySelector('[data-on]').checked, name: r.querySelector('[data-n]').value.trim(), pct: num(r.querySelector('[data-p]').value) })).filter(r => r.on && r.name);
@@ -1127,15 +1157,15 @@ function openExtract(pid, gid) {
     res.querySelectorAll('input').forEach(i => i.oninput = total); total();
   };
   m.querySelector('[data-read]').onclick = async e => {
-    const b = e.target; b.disabled = true; const old = b.textContent; b.textContent = 'Reading…'; res.innerHTML = '';
+    const b = e.target; b.disabled = true; const old = b.textContent; b.textContent = 'Reading…'; res.innerHTML = ''; const st = msg => { b.textContent = msg; };
     try {
       let text = '';
       if (sel.value === 'paste') text = m.querySelector('[data-xtext]').value;
       else if (sel.value === 'upload') {
         const f = m.querySelector('[data-xfile]').files[0]; if (!f) throw new Error('Choose a file first');
-        text = await textFromBlob(f, f.name);
+        text = await textFromBlob(f, f.name, st);
         const meta = await FILES.put(f, 'projects'); const obj = JSON.parse(JSON.stringify(getProject(pid))); obj.documents = obj.documents || []; obj.documents.push(Object.assign(meta, { uploadedAt: todayISO() })); await put('project', obj);
-      } else { const s = srcs.find(x => x.key === sel.value); text = s.text != null ? s.text : await textFromBlob(await fileBlob(s.f), s.f.name); }
+      } else { const s = srcs.find(x => x.key === sel.value); text = s.text != null ? s.text : await textFromBlob(await fileBlob(s.f), s.f.name, st); }
       show(detectBreakdown(text));
     } catch (err) { res.innerHTML = `<div class="warnbox">${esc(err.message || err)}</div>`; }
     b.disabled = false; b.textContent = old;
