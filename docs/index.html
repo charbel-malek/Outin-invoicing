@@ -237,7 +237,8 @@ const DEFAULT_SETTINGS = {
   showContractSummary: true,
   quoteFormat: 'Q-{YYYY}-{###}',
   quoteNext: 1,
-  quoteFollowUpDays: 7
+  quoteFollowUpDays: 7,
+  customPresets: []
 };
 const CURRENCIES = [['USD', 'USD — US Dollar'], ['CAD', 'CAD — Canadian Dollar'], ['EUR', 'EUR — Euro'], ['SAR', 'SAR — Saudi Riyal'], ['XOF', 'XOF — West African CFA franc (FCFA)']];
 const CUR_SYMBOL = { XOF: 'FCFA' };
@@ -557,7 +558,7 @@ function invoiceDoc(inv) {
 function viewInvoice(id) {
   const inv = getInvoice(id); if (!inv) return ph('Invoice not found', '', '<a class="btn" href="#/invoices">Back</a>');
   const st = invState(inv), p = getProject(inv.projectId), c = getClient(inv.clientId);
-  let acts = `<button class="btn" data-act="print">Print / PDF</button>`;
+  let acts = `<button class="btn" data-act="print">Print / PDF</button><button class="btn" data-act="dup" data-id="${id}">Duplicate</button>`;
   if (inv.status === 'draft') acts += `<button class="btn" data-act="edit-invoice" data-id="${id}">Edit</button><button class="btn danger" data-act="delete-invoice" data-id="${id}">Delete</button><button class="btn pri" data-act="send" data-id="${id}">Mark as sent</button>`;
   else if (inv.status === 'sent') { acts += `<button class="btn" data-act="edit-sent" data-id="${id}">Edit dates</button><button class="btn danger" data-act="void" data-id="${id}">Void</button>`; if (st !== 'paid') acts += `<button class="btn ok" data-act="pay" data-id="${id}">Record payment</button>`; }
   else if (inv.status === 'void') acts += `<button class="btn" data-act="unvoid" data-id="${id}">Restore</button>`;
@@ -607,8 +608,9 @@ function viewEditor(pid, iid) {
   }).join('');
   const extras = E.extras.map((x, k) => `<tr><td colspan="3"><input class="inp sm" placeholder="Description (e.g. reimbursable expenses)" value="${esc(x.description)}" data-input="ed-xdesc" data-k="${k}"></td><td class="num"><button class="btn sm ghost danger" data-act="ed-xdel" data-k="${k}">Remove</button></td><td class="num"><input class="inp sm money" type="number" inputmode="decimal" step="any" value="${x.amount}" data-input="ed-xamt" data-k="${k}"></td></tr>`).join('');
   const hasTasks = (p.tasks || []).length;
+  const dupNote = E.dupFrom ? `<div class="okbox" style="margin-bottom:14px">Copied from invoice <b>${esc(E.dupFrom)}</b> — new number and today's date set. Check the items and % below, then save.${E.dupDropped ? ` ${E.dupDropped} item(s) were not copied because they don't exist in this project or are fully invoiced.` : ''}</div>` : '';
   return ph(`${E.id ? 'Edit' : 'New'} invoice — ${esc(p.name)}`, `${esc((getClient(p.clientId) || {}).name || '')} · ${p.currency}`, `<a class="btn" href="#/${E.id ? 'invoice/' + E.id : 'project/' + p.id}">Cancel</a>`) +
-    `<div class="card"><div class="card-b"><div class="fgrid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
+    dupNote + `<div class="card"><div class="card-b"><div class="fgrid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
       <div class="f"><label>Invoice number</label><input value="${esc(E.number)}" data-input="ed-f" data-f="number"></div>
       <div class="f"><label>Invoice date</label><input type="date" value="${E.issueDate}" data-input="ed-f" data-f="issueDate"></div>
       <div class="f"><label>Payment terms (days)</label><input type="number" value="${E.termsDays}" data-input="ed-f" data-f="termsDays"></div>
@@ -664,6 +666,32 @@ async function saveEditor(then) {
   if (then === 'send') setTimeout(() => openSend(inv.id), 50);
 }
 
+function openDuplicate(id) {
+  const inv = getInvoice(id), src = getProject(inv.projectId) || {};
+  const ps = S.projects.slice().sort((a, b) => (b.clientId === inv.clientId) - (a.clientId === inv.clientId) || (a.status === 'completed') - (b.status === 'completed') || (a.name || '').localeCompare(b.name || ''));
+  if (!ps.length) return toast('No projects to copy into', 'err');
+  modal(`Duplicate ${esc(inv.number)}`, `<p class="muted" style="margin-top:0">Creates a new draft with the next invoice number and today's date. Notes, terms and items are copied; you review everything before saving.</p>
+    ${fs('pid', 'Copy into project', ps.map(p => [p.id, `${p.name}${p.code ? ' (' + p.code + ')' : ''} — ${(getClient(p.clientId) || {}).name || ''}${p.id === inv.projectId ? '  ← same project' : ''}`]), inv.projectId)}
+    <div class="hint" style="margin-top:6px">Another project: items with the same name are matched; anything else is left out for you to add.</div>`, 'Create copy', v => {
+    const p = getProject(v.pid); const E = newEditor(p.id); const same = p.id === inv.projectId;
+    let dropped = 0;
+    (inv.lines || []).forEach(l => {
+      if (!l.taskId) { E.extras.push({ id: uid(), description: l.description, amount: l.amount }); return; }
+      const srcTask = (src.tasks || []).find(t => t.id === l.taskId);
+      const t = same ? (p.tasks || []).find(x => x.id === l.taskId) : (p.tasks || []).find(x => srcTask && x.name.trim().toLowerCase() === srcTask.name.trim().toLowerCase() && (x.group || 'base') === 'base');
+      if (!t) { dropped++; return; }
+      const rem = r2(100 - taskInvoicedPct(p.id, t.id));
+      if (rem <= 0.0001) { dropped++; return; }
+      E.pcts[t.id] = Math.min(num(l.pct), rem);
+      if (l.description && (!srcTask || l.description !== srcTask.name)) E.descs[t.id] = l.description;
+    });
+    E.notes = inv.notes || E.notes; E.termsDays = num(inv.termsDays) || E.termsDays;
+    if (same) { E.poRef = inv.poRef || E.poRef; E.taxRate = num(inv.taxRate); E.taxLabel = inv.taxLabel; }
+    E.dupFrom = inv.number; E.dupDropped = dropped;
+    UI.editor = E; setTimeout(() => go('new-invoice/' + p.id), 10);
+  });
+}
+
 /* ---------- PROJECTS ---------- */
 function viewProjects() {
   const f = UI.projFilter, q = UI.projSearch.toLowerCase();
@@ -686,11 +714,11 @@ function taskTable(p, gid) {
   const totPct = r2(sum(tasks, t => t.pct));
   const rows = tasks.map(t => { const val = taskValue(p, t), ip = taskInvoicedPct(p.id, t.id), ia = taskInvoicedAmt(p.id, t.id); const used = projInvoices(p.id).some(i => i.status !== 'void' && (i.lines || []).some(l => l.taskId === t.id));
     return `<tr><td><input class="inp sm" value="${esc(t.name)}" data-change="task" data-pid="${p.id}" data-tid="${t.id}" data-f="name"></td><td class="num"><input class="inp sm pct" type="number" inputmode="decimal" step="any" value="${t.pct}" data-change="task" data-pid="${p.id}" data-tid="${t.id}" data-f="pct"></td><td class="num">${plain(val)}</td><td style="width:110px">${bar(ip)}<div class="small muted">${pctf(ip)} · ${plain(ia)}</div></td><td class="num">${plain(r2(val - ia))}</td><td class="num">${used ? '' : `<button class="btn sm ghost danger" data-act="del-task" data-pid="${p.id}" data-tid="${t.id}" title="Remove">✕</button>`}</td></tr>`; }).join('');
-  const chips = TASK_PRESETS.map(n => `<button data-act="add-task" data-pid="${p.id}" data-g="${gid}" data-name="${esc(n)}">+ ${esc(n)}</button>`).join('');
+  const chips = [...TASK_PRESETS, ...(S.settings.customPresets || [])].map(n => `<button data-act="add-task" data-pid="${p.id}" data-g="${gid}" data-name="${esc(n)}">+ ${esc(n)}</button>`).join('');
   const check = !tasks.length ? '' : Math.abs(totPct - 100) < 0.001 ? `<div class="okbox">✓ Breakdown totals 100%</div>` : `<div class="warnbox">Breakdown totals ${pctf(totPct)} — should be 100% (${totPct < 100 ? pctf(100 - totPct) + ' unallocated' : pctf(totPct - 100) + ' over'})</div>`;
   return `<div class="tw"><table><thead><tr><th>Task / milestone</th><th class="num">% of ${gid === 'base' ? 'contract' : 'CO'}</th><th class="num">Value</th><th>Invoiced</th><th class="num">Left</th><th></th></tr></thead><tbody>${rows || `<tr><td colspan="6" class="muted">No items yet — add from the suggestions below or type your own.</td></tr>`}</tbody>
     ${tasks.length ? `<tfoot><tr><td>Total</td><td class="num">${pctf(totPct)}</td><td class="num">${plain(r2(sum(tasks, t => taskValue(p, t))))}</td><td colspan="3" class="small muted">of ${money(base, p.currency)}</td></tr></tfoot>` : ''}</table></div>
-    <div class="card-b" style="border-top:1px solid var(--line)"><button class="btn sm" data-act="add-task" data-pid="${p.id}" data-g="${gid}" data-name="">+ Add item</button>${check}<div class="chips">${chips}</div></div>`;
+    <div class="card-b" style="border-top:1px solid var(--line)"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="task-new" data-pid="${p.id}" data-g="${gid}">+ Add custom item</button><button class="btn sm" data-act="task-read" data-pid="${p.id}" data-g="${gid}">Read from document</button></div>${check}<div class="small muted" style="margin-top:10px">Quick add (then type the %):</div><div class="chips">${chips}</div></div>`;
 }
 function viewProject(id) {
   const p = getProject(id); if (!p) return ph('Project not found', '', '<a class="btn" href="#/projects">Back</a>');
@@ -705,6 +733,7 @@ function viewProject(id) {
     <div class="card"><div class="card-b">${bar(st.pct, true)}<div class="small muted" style="margin-top:6px">${st.pct.toFixed(1)}% invoiced · ${money(st.left, cur)} remaining</div></div></div>
     <div class="card"><div class="card-h"><h2>Original contract — payment breakdown</h2><b>${money(p.contractValue, cur)}</b></div>${taskTable(p, 'base')}</div>
     ${cos}
+    ${docsCard(p)}
     <div class="card"><div class="card-h"><h2>Invoices</h2><a class="btn sm pri" href="#/new-invoice/${p.id}">+ New invoice</a></div><div class="tw">${invoiceTable(invs, false)}</div></div>
     ${p.notes ? `<div class="card"><div class="card-h"><h2>Notes</h2></div><div class="card-b" style="white-space:pre-line">${esc(p.notes)}</div></div>` : ''}
     ${invs.length ? '' : `<div style="text-align:right"><button class="btn sm danger" data-act="delete-project" data-id="${p.id}">Delete project</button></div>`}`;
@@ -782,7 +811,7 @@ function viewSettings() {
     `<div class="card"><div class="card-h"><h2>Company</h2></div><div class="card-b"><div class="fgrid">${f('companyName', 'Company name')}${f('companyTaxId', 'Tax / registration number')}${ta('companyAddress', 'Address')}${f('companyEmail', 'Email')}${f('companyPhone', 'Phone')}${f('companyWeb', 'Website')}
       <div class="f"><label>Logo (PNG/JPG, small)</label><input type="file" accept="image/*" data-act-file="logo">${s.logo ? `<div style="margin-top:6px"><img src="${s.logo}" style="max-height:44px"> <button class="btn sm ghost danger" data-act="rm-logo">Remove</button></div>` : ''}</div>
       ${ta('bankDetails', 'Bank / payment details', 'Printed at the bottom of every invoice')}</div></div></div>
-    <div class="card"><div class="card-h"><h2>Invoicing defaults</h2></div><div class="card-b"><div class="fgrid">${f('numberFormat', 'Invoice number format', 'text', 'Use {YYYY} for year and {###} for the running number, e.g. OUT-{YYYY}-{###}')}${f('nextNumber', 'Next running number', 'number')}${f('defaultTermsDays', 'Default payment terms (days)', 'number')}${f('quoteFormat', 'Quotation number format', 'text', 'e.g. Q-{YYYY}-{###}')}${f('quoteNext', 'Next quotation number', 'number')}${f('quoteFollowUpDays', 'Default follow-up after sending (days)', 'number')}
+    <div class="card"><div class="card-h"><h2>Invoicing defaults</h2></div><div class="card-b"><div class="fgrid">${f('numberFormat', 'Invoice number format', 'text', 'Use {YYYY} for year and {###} for the running number, e.g. OUT-{YYYY}-{###}')}${f('nextNumber', 'Next running number', 'number')}${f('defaultTermsDays', 'Default payment terms (days)', 'number')}${f('quoteFormat', 'Quotation number format', 'text', 'e.g. Q-{YYYY}-{###}')}${f('quoteNext', 'Next quotation number', 'number')}${f('quoteFollowUpDays', 'Default follow-up after sending (days)', 'number')}<div class="f full"><label>My quick-pick payment items (one per line)</label><textarea data-set="customPresets" placeholder="e.g. Thermal analysis&#10;Façade access strategy">${esc((s.customPresets || []).join('\n'))}</textarea><div class="hint">Added to the standard list on every project's payment breakdown.</div></div>
       <div class="f"><label>Default currency</label><select data-set="baseCurrency">${CURRENCIES.map(([c, l]) => `<option value="${c}" ${c === s.baseCurrency ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="f"><label>Fiscal year starts in</label><select data-set="fyStartMonth">${months.map((m, k) => `<option value="${k + 1}" ${num(s.fyStartMonth) === k + 1 ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
       <div class="f"><label>Show contract summary on invoices</label><select data-set="showContractSummary"><option value="true" ${s.showContractSummary ? 'selected' : ''}>Yes</option><option value="false" ${!s.showContractSummary ? 'selected' : ''}>No</option></select></div>
@@ -807,9 +836,9 @@ function idb() { if (!idbP) idbP = new Promise((res, rej) => { const r = indexed
 async function idbDo(mode, fn) { const db = await idb(); return new Promise((res, rej) => { const tx = db.transaction('f', mode); const req = fn(tx.objectStore('f')); tx.oncomplete = () => res(req && req.result); tx.onerror = () => rej(tx.error); }); }
 const safeName = n => String(n || 'file').normalize('NFKD').replace(/[^\w.\-]+/g, '_').slice(-120);
 const FILES = {
-  async put(file) {
+  async put(file, prefix = 'quotes') {
     if (file.size > MAX_FILE) throw new Error(`${file.name} is larger than 50 MB`);
-    const path = `quotes/${uid()}/${safeName(file.name)}`;
+    const path = `${prefix}/${uid()}/${safeName(file.name)}`;
     if (CLOUD) { const { error } = await sb.storage.from('files').upload(path, file, { contentType: file.type || 'application/octet-stream' }); if (error) throw error; }
     else await idbDo('readwrite', st => st.put(file, path));
     return { name: file.name, path, size: file.size, type: file.type || '' };
@@ -831,10 +860,10 @@ const FILES = {
     try { if (CLOUD) await sb.storage.from('files').remove(paths); else for (const p of paths) await idbDo('readwrite', st => st.delete(p)); } catch (e) { console.warn(e); }
   }
 };
-async function uploadAll(fileList) {
+async function uploadAll(fileList, prefix = 'quotes') {
   const out = []; const files = [...(fileList || [])]; if (!files.length) return out;
   toast(`Uploading ${files.length} file${files.length === 1 ? '' : 's'}…`);
-  for (const f of files) out.push(await FILES.put(f));
+  for (const f of files) out.push(await FILES.put(f, prefix));
   return out;
 }
 const fmtSize = b => b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
@@ -984,6 +1013,152 @@ function quoteToProject(id) {
     async proj => { await put('quote', Object.assign({}, getQuote(id), { projectId: proj.id })); });
 }
 
+/* ---------- reading payment breakdowns from documents ---------- */
+const LIBS = { pdf: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', pdfWorker: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js', zip: 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js' };
+const loadedLibs = {};
+function loadScript(src) { return loadedLibs[src] || (loadedLibs[src] = new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => { delete loadedLibs[src]; rej(new Error('Could not load the document reader — check the internet connection')); }; document.head.appendChild(s); })); }
+async function fileBlob(f) {
+  if (CLOUD) { const { data, error } = await sb.storage.from('files').download(f.path); if (error) throw error; return data; }
+  const b = await idbDo('readonly', st => st.get(f.path)); if (!b) throw new Error('File not found in this browser'); return b;
+}
+const decodeEntities = s => { const t = document.createElement('textarea'); t.innerHTML = s; return t.value; };
+const htmlToText = h => decodeEntities(h.replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|tr|li|h\d)>/gi, '\n').replace(/<\/t[dh]>/gi, '  ').replace(/<[^>]+>/g, ''));
+function qpDecode(s) { const bytes = []; s = s.replace(/=\r?\n/g, ''); for (let i = 0; i < s.length; i++) { if (s[i] === '=' && /^[0-9A-F]{2}$/i.test(s.substr(i + 1, 2))) { bytes.push(parseInt(s.substr(i + 1, 2), 16)); i += 2; } else bytes.push(s.charCodeAt(i) & 255); } return new TextDecoder('utf-8').decode(new Uint8Array(bytes)); }
+function b64Decode(s) { try { const bin = atob(s.replace(/\s+/g, '')); return new TextDecoder('utf-8').decode(Uint8Array.from(bin, c => c.charCodeAt(0))); } catch (e) { return ''; } }
+function emlToText(raw) {
+  const split = t => { const i = t.search(/\r?\n\r?\n/); return i < 0 ? [t, ''] : [t.slice(0, i), t.slice(i).replace(/^\r?\n\r?\n/, '')]; };
+  const decodePart = (h, b) => { const enc = (h.match(/content-transfer-encoding:\s*([\w-]+)/i) || [])[1] || ''; let t = /quoted-printable/i.test(enc) ? qpDecode(b) : /base64/i.test(enc) ? b64Decode(b) : b; return /content-type:\s*text\/html/i.test(h) ? htmlToText(t) : t; };
+  const walk = (h, b) => {
+    const bd = (h.match(/boundary="?([^";\r\n]+)"?/i) || [])[1];
+    if (/multipart\//i.test(h) && bd) {
+      const parts = b.split('--' + bd).slice(1).filter(x => !x.startsWith('--')).map(x => split(x.replace(/^\r?\n/, '')));
+      const plain = parts.find(([ph]) => /content-type:\s*text\/plain/i.test(ph));
+      const pick = plain || parts.find(([ph]) => /content-type:\s*(text\/html|multipart)/i.test(ph));
+      if (pick) return walk(pick[0], pick[1]);
+      return parts.map(([ph, pb]) => walk(ph, pb)).join('\n');
+    }
+    return decodePart(h, b);
+  };
+  const [h, b] = split(raw);
+  const subj = (h.match(/^subject:\s*(.*)$/im) || [])[1] || '';
+  return (subj ? subj + '\n' : '') + walk(h, b);
+}
+async function textFromBlob(blob, name) {
+  const n = (name || '').toLowerCase();
+  if (n.endsWith('.pdf') || blob.type === 'application/pdf') {
+    await loadScript(LIBS.pdf); const lib = window.pdfjsLib; lib.GlobalWorkerOptions.workerSrc = LIBS.pdfWorker;
+    const pdf = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise; const lines = [];
+    for (let i = 1; i <= Math.min(pdf.numPages, 60); i++) {
+      const pg = await pdf.getPage(i); const tc = await pg.getTextContent(); const rows = [];
+      tc.items.forEach(it => { if (!it.str || !it.str.trim()) return; const y = it.transform[5], x = it.transform[4]; let r = rows.find(r => Math.abs(r.y - y) < 3); if (!r) { r = { y, parts: [] }; rows.push(r); } r.parts.push({ x, s: it.str }); });
+      rows.sort((a, b) => b.y - a.y).forEach(r => lines.push(r.parts.sort((a, b) => a.x - b.x).map(p => p.s).join(' ')));
+    }
+    const t = lines.join('\n'); if (!t.trim()) throw new Error('This PDF has no readable text (it is probably a scan). Paste the payment terms as text instead, or add the items manually.');
+    return t;
+  }
+  if (n.endsWith('.docx')) {
+    await loadScript(LIBS.zip); const zip = await window.JSZip.loadAsync(await blob.arrayBuffer()); const f = zip.file('word/document.xml'); if (!f) throw new Error('Could not read this Word file');
+    const xml = await f.async('string');
+    return decodeEntities(xml.replace(/<w:tab\/>/g, ' ').replace(/<\/w:tc>/g, '  ').replace(/<\/w:p>/g, '\n').replace(/<[^>]+>/g, ''));
+  }
+  if (n.endsWith('.msg')) throw new Error('Outlook .msg files cannot be read here. Open the email, copy its text and choose "Paste text" — or save the email as .eml.');
+  if (n.endsWith('.doc')) throw new Error('Old Word .doc format — save it as .docx or PDF, or paste the text.');
+  if (n.endsWith('.xls') || n.endsWith('.xlsx')) throw new Error('Excel files are not read here — paste the payment table as text instead.');
+  let t = await blob.text();
+  if (n.endsWith('.eml')) t = emlToText(t); else if (/<html|<body|<p[ >]|<table/i.test(t)) t = htmlToText(t);
+  return t;
+}
+const NOT_MILESTONE = /\b(vat|tax|taxes|hst|gst|pst|qst|tva|interest|penalt\w*|late|discount|retention|holdback|withholding|insurance|markup|overhead|profit|margin|escalation)\b/i;
+function cleanItemName(s) {
+  let t = ' ' + s + ' ';
+  t = t.replace(/\(\s*\d{1,3}(?:[.,]\d{1,2})?\s?%\s*\)/g, ' ').replace(/\d{1,3}(?:[.,]\d{1,2})?\s?%/g, ' ');
+  t = t.replace(/\b(?:USD|CAD|EUR|SAR|XOF|FCFA|CFA|AED|GBP|US\$|C\$|\$|€|£)\s?[\d.,\s]+\b/gi, ' ').replace(/\b\d{1,3}(?:[,\s]\d{3})+(?:\.\d+)?\b/g, ' ');
+  t = t.replace(/\b(?:of|from)\s+(?:the\s+)?(?:total\s+)?(?:contract|lump[\s-]?sum|agreed|project|quotation|quoted|engineering)?\s*(?:value|price|amount|fees?|sum|total)\b/gi, ' ').replace(/\bof\s+(?:the\s+)?total\b/gi, ' ');
+  t = t.replace(/\s+/g, ' ').trim();
+  t = t.replace(/^(?:\(?[a-z0-9]{1,3}[.)]\s+|[-*•–—·>]+\s*)/i, '');
+  for (let i = 0; i < 4; i++) t = t.replace(/^(?:payment terms?|payment schedule|payments?|paid|payable|to be paid|due|upon|on|at|after|against|with|for|by|is|are|will be)\b\s*[:\-–—=]?\s*/i, '').replace(/^[:\-–—=,.;\s]+/, '');
+  t = t.replace(/[\s:\-–—=,.;]+$/, '').replace(/\s+(?:payable|due|paid|to be paid)$/i, '').replace(/\(\s*\)/g, '').trim();
+  return t ? t.charAt(0).toUpperCase() + t.slice(1) : '';
+}
+function detectBreakdown(text) {
+  const out = [], seen = new Set();
+  const lines = String(text || '').replace(/\u00a0/g, ' ').split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const pctRe = /(\d{1,3}(?:[.,]\d{1,2})?)\s?%/g;
+  for (const line of lines) {
+    const count = (line.match(pctRe) || []).length; if (!count) continue;
+    const chunks = count === 1 ? [line] : line.split(/\s*(?:;|•|\|)\s*|,\s+(?=[^,]*\d\s?%)|\s+and\s+(?=[^,;]*\d\s?%)/i);
+    for (const ch of chunks) {
+      const m = [...ch.matchAll(pctRe)]; if (m.length !== 1) continue;
+      const v = num(m[0][1].replace(',', '.')); if (!(v > 0 && v <= 100)) continue;
+      const sent = ch.split(/(?<=[.!?])\s+(?=\S)/).find(x => /\d\s?%/.test(x)) || ch;
+      const name = cleanItemName(sent);
+      if (!/[a-z]{3}/i.test(name) || name.length > 110) continue;
+      const key = name.toLowerCase() + '|' + v; if (seen.has(key)) continue; seen.add(key);
+      out.push({ name, pct: v, on: !NOT_MILESTONE.test(ch) });
+    }
+  }
+  return out;
+}
+function openExtract(pid, gid) {
+  const p = getProject(pid), q = S.quotes.find(x => x.projectId === pid);
+  const srcs = [...(p.documents || []).map((f, k) => ({ key: 'd' + k, label: f.name, f })),
+    ...(q ? (curRev(q).files || []).map((f, k) => ({ key: 'q' + k, label: `Quotation ${q.number}: ${f.name}`, f })) : []),
+    ...(q && curRev(q).emailText ? [{ key: 'qe', label: `Quotation ${q.number}: email text`, text: curRev(q).emailText }] : [])];
+  const gName = gid === 'base' ? 'Original contract' : (() => { const co = coById(p, gid); return `Change order ${co.number || ''}`; })();
+  let found = [];
+  const m = modal(`Read payment breakdown — ${esc(gName)}`, `<p class="muted" style="margin-top:0">Pick the approved quotation, contract or email. The platform finds the payment percentages; you check them before anything is added.</p>
+    <div class="f"><label>Read from</label><select data-src>${srcs.map(s => `<option value="${s.key}">${esc(s.label)}</option>`).join('')}<option value="upload">Upload a file (PDF, Word .docx, email .eml)…</option><option value="paste">Paste text (email, contract clause)…</option></select></div>
+    <div data-upl style="margin-top:10px;display:none"><input type="file" data-xfile accept=".pdf,.docx,.eml,.txt,.htm,.html,.msg,.doc"><div class="hint">The file is also saved under this project's Contract documents.</div></div>
+    <div data-pst class="f" style="margin-top:10px;display:none"><textarea data-xtext style="min-height:110px" placeholder="e.g. 20% upon shop drawings submission, 10% upon approval, 5% on MTO release, 30% fabrication drawings…"></textarea></div>
+    <div style="margin-top:12px"><button type="button" class="btn" data-read>Read payment terms</button></div><div data-res style="margin-top:14px"></div>`, 'Add selected items', async () => {
+    const rows = [...m.querySelectorAll('[data-row]')].map(r => ({ on: r.querySelector('[data-on]').checked, name: r.querySelector('[data-n]').value.trim(), pct: num(r.querySelector('[data-p]').value) })).filter(r => r.on && r.name);
+    if (!rows.length) { toast('Read a document first, or tick at least one item', 'err'); return false; }
+    const obj = JSON.parse(JSON.stringify(getProject(pid))); obj.tasks = obj.tasks || [];
+    rows.forEach(r => obj.tasks.push({ id: uid(), name: r.name, pct: r.pct, group: gid }));
+    await put('project', obj); toast(`${rows.length} item${rows.length === 1 ? '' : 's'} added`);
+  });
+  const sel = m.querySelector('[data-src]'), upl = m.querySelector('[data-upl]'), pst = m.querySelector('[data-pst]'), res = m.querySelector('[data-res]');
+  const sync = () => { upl.style.display = sel.value === 'upload' ? '' : 'none'; pst.style.display = sel.value === 'paste' ? '' : 'none'; }; sel.onchange = sync; sync();
+  const total = () => { const t = r2(sum([...m.querySelectorAll('[data-row]')].filter(r => r.querySelector('[data-on]').checked), r => r.querySelector('[data-p]').value)); const el = m.querySelector('[data-tot]'); if (el) el.innerHTML = Math.abs(t - 100) < 0.001 ? `<span class="okc">✓ Selected items total 100%</span>` : `<span class="warnc">Selected items total ${pctf(t)}</span>`; };
+  const show = items => {
+    found = items;
+    if (!items.length) { res.innerHTML = '<div class="warnbox">No payment percentages found. Try "Paste text" with just the payment clause, or add the items manually.</div>'; return; }
+    res.innerHTML = `<div class="small muted" style="margin-bottom:6px">${items.length} item${items.length === 1 ? '' : 's'} found — edit names or % if needed; untick what is not a milestone.</div><table><thead><tr><th></th><th>Item</th><th class="num">%</th></tr></thead><tbody>${items.map((it, k) => `<tr data-row><td style="width:28px"><input type="checkbox" data-on ${it.on ? 'checked' : ''}></td><td><input class="inp sm" data-n value="${esc(it.name)}"></td><td class="num"><input class="inp sm pct" type="number" step="any" data-p value="${it.pct}"></td></tr>`).join('')}</tbody></table><div data-tot style="margin-top:8px;font-size:13px"></div>`;
+    res.querySelectorAll('input').forEach(i => i.oninput = total); total();
+  };
+  m.querySelector('[data-read]').onclick = async e => {
+    const b = e.target; b.disabled = true; const old = b.textContent; b.textContent = 'Reading…'; res.innerHTML = '';
+    try {
+      let text = '';
+      if (sel.value === 'paste') text = m.querySelector('[data-xtext]').value;
+      else if (sel.value === 'upload') {
+        const f = m.querySelector('[data-xfile]').files[0]; if (!f) throw new Error('Choose a file first');
+        text = await textFromBlob(f, f.name);
+        const meta = await FILES.put(f, 'projects'); const obj = JSON.parse(JSON.stringify(getProject(pid))); obj.documents = obj.documents || []; obj.documents.push(Object.assign(meta, { uploadedAt: todayISO() })); await put('project', obj);
+      } else { const s = srcs.find(x => x.key === sel.value); text = s.text != null ? s.text : await textFromBlob(await fileBlob(s.f), s.f.name); }
+      show(detectBreakdown(text));
+    } catch (err) { res.innerHTML = `<div class="warnbox">${esc(err.message || err)}</div>`; }
+    b.disabled = false; b.textContent = old;
+  };
+}
+function openTaskModal(pid, gid) {
+  const opts = [...TASK_PRESETS, ...(S.settings.customPresets || [])];
+  const m = modal('Add payment item', `<div class="fgrid"><div class="f full"><label>Item / milestone name *</label><input name="name" list="taskpresets" placeholder="Type your own, or pick from the list"><datalist id="taskpresets">${opts.map(o => `<option value="${esc(o)}">`).join('')}</datalist></div>
+    <div class="f"><label>% of ${gid === 'base' ? 'contract' : 'change order'}</label><input name="pct" type="number" step="any" inputmode="decimal" value=""></div>
+    <div class="f" style="display:flex;align-items:flex-end"><label style="display:flex;gap:8px;align-items:center;font-weight:500;margin:0 0 10px"><input type="checkbox" data-keep> Save to my quick-pick list</label></div></div>`, 'Add item', async (v, mm) => {
+    const name = (v.name || '').trim(); if (!name) { toast('Enter a name', 'err'); return false; }
+    const obj = JSON.parse(JSON.stringify(getProject(pid))); obj.tasks = obj.tasks || []; obj.tasks.push({ id: uid(), name, pct: num(v.pct), group: gid }); await put('project', obj);
+    if (mm.querySelector('[data-keep]').checked && !opts.some(o => o.toLowerCase() === name.toLowerCase())) await put('settings', Object.assign({}, S.settings, { customPresets: [...(S.settings.customPresets || []), name] }));
+    toast('Item added');
+  });
+}
+function docsCard(p) {
+  const q = S.quotes.find(x => x.projectId === p.id);
+  const own = (p.documents || []).map((f, k) => `<span class="file" data-act="pdoc-open" data-pid="${p.id}" data-k="${k}"><b>${fileIcon(f)}</b> ${esc(f.name)} <span class="muted">${fmtSize(f.size)}</span> <a href="#" data-act="pdoc-del" data-pid="${p.id}" data-k="${k}" title="Remove" style="color:var(--bad);margin-left:4px">✕</a></span>`).join('');
+  const qf = q ? (curRev(q).files || []).map((f, k) => `<span class="file" data-act="q-open" data-id="${q.id}" data-rev="${esc(curRev(q).id)}" data-k="${k}"><b>${fileIcon(f)}</b> ${esc(f.name)} <span class="muted">· quotation ${esc(q.number)}</span></span>`).join('') : '';
+  return `<div class="card"><div class="card-h"><h2>Contract documents</h2><label class="btn sm">+ Upload<input type="file" multiple data-act-file="pdoc" data-pid="${p.id}" accept=".pdf,.doc,.docx,.msg,.eml,.xls,.xlsx,.jpg,.jpeg,.png,.zip,.txt" style="display:none"></label></div><div class="card-b">${own || qf ? own + qf : '<span class="muted small">Upload the approved quotation, contract or confirmation email. You can then read the payment breakdown from it.</span>'}</div></div>`;
+}
+
 /* ---------- modals ---------- */
 function modal(title, body, okLabel, onOk, extraBtn = '') {
   const m = document.createElement('div'); m.className = 'mbg';
@@ -1092,7 +1267,11 @@ const ACT = {
   'q-del': async el => { const q = getQuote(el.dataset.id); if (!await ask(`Delete quotation ${q.number} and all its uploaded files? This cannot be undone.`, 'Delete')) return; await FILES.remove((q.revisions || []).flatMap(r => (r.files || []).map(f => f.path))); await del('quote', q.id); go('quotes'); },
   'new-project': () => openProject(null),
   'edit-project': el => openProject(el.dataset.id),
-  'delete-project': async el => { if (await ask('Delete this project? This cannot be undone.')) { await del('project', el.dataset.id); go('projects'); } },
+  'delete-project': async el => { if (await ask('Delete this project? This cannot be undone.')) { await FILES.remove((getProject(el.dataset.id).documents || []).map(f => f.path)); await del('project', el.dataset.id); go('projects'); } },
+  'task-new': el => openTaskModal(el.dataset.pid, el.dataset.g),
+  'task-read': el => openExtract(el.dataset.pid, el.dataset.g),
+  'pdoc-open': el => FILES.open(getProject(el.dataset.pid).documents[num(el.dataset.k)]),
+  'pdoc-del': async el => { const p = JSON.parse(JSON.stringify(getProject(el.dataset.pid))); const f = p.documents[num(el.dataset.k)]; if (!await ask(`Remove ${f.name} from this project?`, 'Remove')) return; await FILES.remove([f.path]); p.documents.splice(num(el.dataset.k), 1); await put('project', p); rerender(); },
   'new-client': () => openClient(null),
   'edit-client': el => openClient(el.dataset.id),
   'new-co': el => openCO(el.dataset.pid),
@@ -1111,6 +1290,7 @@ const ACT = {
     if (bad.length) return toast('Cannot restore: those items have since been invoiced again', 'err');
     await put('invoice', Object.assign({}, inv, { status: inv.sentDate ? 'sent' : 'draft' })); rerender(); },
   'delete-invoice': async el => { if (await ask('Delete this draft?')) { await del('invoice', el.dataset.id); go('invoices'); } },
+  dup: el => openDuplicate(el.dataset.id),
   'edit-invoice': el => { UI.editor = null; go('edit-invoice/' + el.dataset.id); },
   print: () => { if (EMBEDDED && !CLOUD) return toast('Print / Save as PDF works in the deployed app (browser print dialog).'); window.print(); },
   'ed-rest': el => { const E = UI.editor, p = getProject(E.projectId); const rem = r2(100 - taskInvoicedPct(p.id, el.dataset.tid, E.id)); E.pcts[el.dataset.tid] = rem; const inp = document.querySelector(`[data-input="ed-pct"][data-tid="${el.dataset.tid}"]`); if (inp) inp.value = rem; updateEditorTotals(); },
@@ -1122,7 +1302,7 @@ const ACT = {
   'export-period': () => { const rg = repRange(); download(`outin-invoices-${rg.from}-to-${rg.to}.csv`, invoicesCSV(S.invoices.filter(i => isIssued(i) && i.issueDate >= rg.from && i.issueDate <= rg.to).sort((a, b) => a.issueDate.localeCompare(b.issueDate)))); },
   'save-settings': async () => {
     const s = Object.assign({}, S.settings);
-    document.querySelectorAll('[data-set]').forEach(el => { const k = el.dataset.set; let v = el.value; if (['nextNumber', 'defaultTermsDays', 'fyStartMonth', 'reminderDays', 'quoteNext', 'quoteFollowUpDays'].includes(k)) v = num(v); if (k === 'showContractSummary') v = v === 'true'; s[k] = v; });
+    document.querySelectorAll('[data-set]').forEach(el => { const k = el.dataset.set; let v = el.value; if (['nextNumber', 'defaultTermsDays', 'fyStartMonth', 'reminderDays', 'quoteNext', 'quoteFollowUpDays'].includes(k)) v = num(v); if (k === 'showContractSummary') v = v === 'true'; if (k === 'customPresets') v = v.split(/\r?\n/).map(x => x.trim()).filter(Boolean); s[k] = v; });
     await put('settings', s); toast('Settings saved'); rerender();
   },
   'rm-logo': async () => { await put('settings', Object.assign({}, S.settings, { logo: '' })); rerender(); },
@@ -1149,6 +1329,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const el = e.target;
+  if (el.dataset.actFile === 'pdoc' && el.files.length) { try { const metas = await uploadAll(el.files, 'projects'); const p = JSON.parse(JSON.stringify(getProject(el.dataset.pid))); p.documents = (p.documents || []).concat(metas.map(m => Object.assign(m, { uploadedAt: todayISO() }))); await put('project', p); toast('Uploaded'); rerender(); } catch (e) { toast('Upload failed: ' + (e.message || e), 'err'); } return; }
   if (el.dataset.actFile === 'logo' && el.files[0]) { const f = el.files[0]; if (f.size > 400000) return toast('Logo too large (max ~400 KB)', 'err'); const r = new FileReader(); r.onload = async () => { await put('settings', Object.assign({}, S.settings, { logo: r.result })); rerender(); }; r.readAsDataURL(f); return; }
   if (el.dataset.actFile === 'restore' && el.files[0]) { const r = new FileReader(); r.onload = async () => { try { const j = JSON.parse(r.result); if (!Array.isArray(j.docs)) throw new Error('Not a backup file'); if (!await ask(`Restore ${j.docs.length} records? Existing records with the same IDs are overwritten.`)) return; for (const d of j.docs) { const list = listFor(d.kind); if (list) { const i = list.findIndex(x => x.id === d.data.id); if (i >= 0) list[i] = d.data; else list.push(d.data); } else S.settings = Object.assign({}, DEFAULT_SETTINGS, d.data); if (CLOUD) await DB.save(d.kind, d.data); } if (!CLOUD) lsSet({ docs: allDocs() }); toast('Backup restored'); render(); } catch (err) { toast('Restore failed: ' + err.message, 'err'); } }; r.readAsText(el.files[0]); return; }
   const k = el.dataset.change; if (!k) return;
