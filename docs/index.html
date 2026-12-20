@@ -198,7 +198,27 @@ tfoot td{font-weight:650;background:#fafbfc;border-top:1px solid var(--line)}
   .invdoc{box-shadow:none;max-width:none;padding:0}
   .invdoc table.items th,.invdoc .totals tr.grand td,.invdoc .grp td{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   @page{margin:14mm}
+  body.print-report{font-size:11px}
+  body.print-report *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body.print-report .ph{display:flex!important;margin-bottom:10px}
+  body.print-report .ph h1{font-size:18px}
+  body.print-report .ph .acts,body.print-report .tabs,body.print-report .toolbar,body.print-report .btn,body.print-report .chips,body.print-report .card-h a,body.print-report .card-h select{display:none!important}
+  body.print-report .print-head{display:flex!important}
+  body.print-report .card,body.print-report .kpi{break-inside:avoid;box-shadow:none}
+  body.print-report .kpis{grid-template-columns:repeat(6,1fr);gap:8px}
+  body.print-report .kpi{padding:8px 10px}
+  body.print-report .kpi .v{font-size:15px}
+  body.print-report .grid2{grid-template-columns:1fr 1fr}
+  body.print-report td,body.print-report th{padding:5px 8px}
+  body.print-report .inp,body.print-report input{border:none!important;background:transparent!important;padding:0!important;box-shadow:none!important}
+  body.print-report .hide-m{display:table-cell!important}
+  body.print-report a{color:inherit}
+  body.print-report .tw{overflow:visible}
+  body.print-report .chart{overflow:visible}
 }
+.print-head{display:none;justify-content:space-between;align-items:flex-end;border-bottom:2px solid var(--navy);padding-bottom:8px;margin-bottom:14px}
+.print-head b{font-size:15px;color:var(--navy)}
+.print-head img{max-height:40px;max-width:180px;display:block;margin-bottom:4px}
 </style>
 <script src="config.js"></script>
 </head>
@@ -424,7 +444,7 @@ function shell(content) {
   const banner = CLOUD ? (UI.pendingRemote ? `<div class="banner noprint">A teammate updated data. <a href="#" data-act="reload">Refresh view</a></div>` : '') :
     `<div class="banner noprint"><b>Preview mode.</b> Data is stored in this browser only. Connect the free database (see setup guide) to share with Najib and the accountant.</div>`;
   return `<div class="app"><aside class="side"><div class="brand"><b>OUTIN</b><span>Invoicing &amp; Contract Billing</span></div><nav class="nav">${nav}</nav><div class="side-foot">${CLOUD ? 'Signed in · <a href="#" data-act="signout" style="color:#cfdbe8">Sign out</a>' : 'Preview mode'}</div></aside>
-  <main class="main">${banner}${content}</main><nav class="mobnav">${nav}</nav></div>`;
+  <main class="main"><div class="print-head"><div>${S.settings.logo ? `<img src="${S.settings.logo}" alt="">` : ''}<b>${esc(S.settings.companyName)}</b></div><div class="small muted">Generated ${fmtDate(todayISO())} · ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</div></div>${banner}${content}</main><nav class="mobnav">${nav}</nav></div>`;
 }
 function render() {
   if (!S.settings) return;
@@ -481,7 +501,7 @@ function viewDashboard() {
 
   const projRows = S.projects.filter(p => p.currency === cur && p.status !== 'completed').map(p => { const st = projectStats(p); return `<tr class="click" data-go="project/${p.id}"><td><b>${esc(p.name)}</b><div class="small muted">${esc(p.code || '')} · ${esc((getClient(p.clientId) || {}).name || '')}</div></td><td class="num hide-m">${plain(st.total)}</td><td class="num">${plain(st.issued)}<div class="small muted">${st.pct.toFixed(0)}%</div></td><td class="hide-m" style="width:120px">${bar(st.pct)}</td><td class="num">${plain(st.left)}</td><td class="num hide-m">${plain(st.outstanding)}</td></tr>`; }).join('');
 
-  return ph('Dashboard', `Today ${fmtDate(todayISO())}`, `${curSelect(cur, 'dashcur')}<button class="btn pri" data-act="quick-invoice">+ New invoice</button>`) +
+  return ph('Dashboard', `Today ${fmtDate(todayISO())} · amounts in ${cur}`, `${curSelect(cur, 'dashcur')}<button class="btn" data-act="print-page">Print / PDF</button><button class="btn pri" data-act="quick-invoice">+ New invoice</button>`) +
     `<div class="kpis">
       ${kpi('Receivables', money(sum(open, invBalance), cur), `${open.length} invoice${open.length === 1 ? '' : 's'} awaiting payment`)}
       ${kpi('Overdue', money(sum(overdue, invBalance), cur), `${overdue.length} invoice${overdue.length === 1 ? '' : 's'}`, overdue.length ? 'bad' : '')}
@@ -515,7 +535,7 @@ function viewInvoices() {
   const tabs = [['all', 'All'], ['draft', 'Draft'], ['open', 'Awaiting payment'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Void']].map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-act="invfilter" data-f="${k}">${l} (${cnt(k)})</button>`).join('');
   const totalsByCur = {}; list.filter(isOpen).forEach(i => { totalsByCur[i.currency] = (totalsByCur[i.currency] || 0) + invBalance(i); });
   const tot = Object.entries(totalsByCur).map(([c, v]) => money(v, c)).join(' · ');
-  return ph('Invoices', tot ? `Outstanding in this view: ${tot}` : '', `<button class="btn" data-act="export-invoices">Export CSV</button><button class="btn pri" data-act="quick-invoice">+ New invoice</button>`) +
+  return ph('Invoices', tot ? `Outstanding in this view: ${tot}` : '', `<button class="btn" data-act="print-page">Print / PDF</button><button class="btn" data-act="export-invoices">Export CSV</button><button class="btn pri" data-act="quick-invoice">+ New invoice</button>`) +
     `<div class="tabs">${tabs}</div><div class="toolbar"><input class="inp" placeholder="Search number, client, project…" value="${esc(UI.invSearch)}" data-input="invsearch"><select class="inp" style="max-width:240px" data-change="invproject"><option value="">All projects</option>${S.projects.map(p => `<option value="${p.id}" ${UI.invProject === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
     <div class="card"><div class="tw">${invoiceTable(list, false)}</div></div>`;
 }
@@ -704,7 +724,7 @@ function viewProjects() {
   // company totals per currency
   const tot = {}; list.forEach(p => { const st = projectStats(p); const t = tot[p.currency] = tot[p.currency] || { total: 0, issued: 0, left: 0, out: 0 }; t.total += st.total; t.issued += st.issued; t.left += st.left; t.out += st.outstanding; });
   const foot = Object.entries(tot).map(([c, t]) => `<tr><td>Total ${c}</td><td class="hide-m"></td><td class="num">${money(t.total, c)}</td><td class="num hide-m">${plain(t.issued)}</td><td>${bar(t.total ? t.issued / t.total * 100 : 0)}</td><td class="num">${plain(t.left)}</td><td class="num hide-m">${plain(t.out)}</td></tr>`).join('');
-  return ph('Projects', 'Contract value, invoiced to date and balance left to invoice — per project', `<button class="btn pri" data-act="new-project">+ New project</button>`) +
+  return ph('Projects', 'Contract value, invoiced to date and balance left to invoice — per project', `<button class="btn" data-act="print-page">Print / PDF</button><button class="btn pri" data-act="new-project">+ New project</button>`) +
     `<div class="tabs">${tabs}</div><div class="toolbar"><input class="inp" placeholder="Search projects…" value="${esc(UI.projSearch)}" data-input="projsearch"></div>
     <div class="card"><div class="tw">${rows ? `<table><thead><tr><th>Project</th><th class="hide-m">Client</th><th class="num">Contract + COs</th><th class="num hide-m">Invoiced</th><th>Progress</th><th class="num">Left to invoice</th><th class="num hide-m">Outstanding</th></tr></thead><tbody>${rows}</tbody><tfoot>${foot}</tfoot></table>` : '<div class="empty">No projects here yet.</div>'}</div></div>`;
 }
@@ -727,7 +747,7 @@ function viewProject(id) {
   const cos = (p.changeOrders || []).map(co => `<div class="card"><div class="card-h"><h2>Change order ${esc(co.number || '')} — ${esc(co.title || '')}</h2><div style="display:flex;gap:8px;align-items:center"><span class="small muted">${fmtDate(co.date)}${co.ref ? ' · ' + esc(co.ref) : ''}</span><b>${money(co.value, cur)}</b><button class="btn sm" data-act="edit-co" data-pid="${p.id}" data-coid="${co.id}">Edit</button></div></div>${taskTable(p, co.id)}</div>`).join('');
   const invs = projInvoices(p.id).sort((a, b) => (b.issueDate || '').localeCompare(a.issueDate || ''));
   return ph(esc(p.name), `${esc(p.code || '')}${p.code ? ' · ' : ''}${esc(c ? c.name : 'No client')} · ${cur}${p.location ? ' · ' + esc(p.location) : ''} <span class="chip c-${stCls}">${{ active: 'Active', completed: 'Completed', hold: 'On hold' }[p.status || 'active']}</span>`,
-    `<button class="btn" data-act="edit-project" data-id="${p.id}">Edit project</button><button class="btn" data-act="new-co" data-pid="${p.id}">+ Change order</button><a class="btn pri" href="#/new-invoice/${p.id}">+ New invoice</a>`) +
+    `<button class="btn" data-act="print-page">Print / PDF</button><button class="btn" data-act="edit-project" data-id="${p.id}">Edit project</button><button class="btn" data-act="new-co" data-pid="${p.id}">+ Change order</button><a class="btn pri" href="#/new-invoice/${p.id}">+ New invoice</a>`) +
     `<div class="kpis">${kpi('Original contract', money(p.contractValue, cur))}${kpi('Change orders', money(sum(p.changeOrders || [], c => c.value), cur), `${(p.changeOrders || []).length} CO${(p.changeOrders || []).length === 1 ? '' : 's'}`)}${kpi('Revised contract', money(st.total, cur))}${kpi('Invoiced to date', money(st.issued, cur), `${st.pct.toFixed(1)}% of contract${st.drafts ? ` · ${money(st.drafts, cur)} in drafts` : ''}`, 'ok')}${kpi('Left to invoice', money(st.left, cur))}${kpi('Outstanding (unpaid)', money(st.outstanding, cur), `Received ${money(st.received, cur)}`, st.outstanding ? 'warn' : '')}</div>
     ${(() => { const q = S.quotes.find(q => q.projectId === p.id); return q ? `<div class="card"><div class="card-b small">Awarded from quotation <a href="#/quote/${q.id}"><b>${esc(q.number)} Rev ${esc(curRev(q).rev)}</b></a> · ${money(curRev(q).amount, q.currency)} · sent ${fmtDate(curRev(q).date)}</div></div>` : ''; })()}
     <div class="card"><div class="card-b">${bar(st.pct, true)}<div class="small muted" style="margin-top:6px">${st.pct.toFixed(1)}% invoiced · ${money(st.left, cur)} remaining</div></div></div>
@@ -746,7 +766,7 @@ function viewClients() {
     const od = invs.filter(i => invState(i) === 'overdue').length; const avg = avgDaysToPay(invs);
     return `<tr class="click" data-act="edit-client" data-id="${c.id}"><td><b>${esc(c.name)}</b><div class="small muted">${esc(c.contact || '')}${c.email ? ' · ' + esc(c.email) : ''}</div></td><td class="num">${S.projects.filter(p => p.clientId === c.id).length}</td><td class="num">${Object.entries(out).map(([k, v]) => money(v, k)).join('<br>') || '—'}</td><td class="num hide-m">${od ? `<span class="bad">${od}</span>` : '0'}</td><td class="num hide-m">${avg ? avg.avg + ' d' : '—'}</td></tr>`;
   }).join('');
-  return ph('Clients', 'Saved once, used on every invoice', `<button class="btn pri" data-act="new-client">+ New client</button>`) +
+  return ph('Clients', 'Saved once, used on every invoice', `<button class="btn" data-act="print-page">Print / PDF</button><button class="btn pri" data-act="new-client">+ New client</button>`) +
     `<div class="card"><div class="tw">${rows ? `<table><thead><tr><th>Client</th><th class="num">Projects</th><th class="num">Outstanding</th><th class="num hide-m">Overdue</th><th class="num hide-m">Avg. days to pay</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">No clients yet.</div>'}</div></div>`;
 }
 
@@ -791,7 +811,7 @@ function viewReports() {
   // quotations in period
   const qs = S.quotes.filter(q => inR(firstDate(q))); const qst = quoteStats(qs);
   const presets = [['fy', 'This fiscal year'], ['lfy', 'Last fiscal year'], ['cy', 'This calendar year'], ['lcy', 'Last calendar year'], ['all', 'All time'], ['custom', 'Custom']].map(([k, l]) => `<button class="${R.preset === k ? 'on' : ''}" data-act="rep-preset" data-p="${k}">${l}</button>`).join('');
-  return ph('Reports', `${rg.label} · ${fmtDate(rg.from === '1900-01-01' ? null : rg.from)} – ${fmtDate(rg.to === '2999-12-31' ? null : rg.to)}`, `${curSelect(cur, 'repcur')}<button class="btn" data-act="export-period">Export CSV</button>`) +
+  return ph('Reports', `${cur} · ${rg.label} · ${fmtDate(rg.from === '1900-01-01' ? null : rg.from)} – ${fmtDate(rg.to === '2999-12-31' ? null : rg.to)}`, `${curSelect(cur, 'repcur')}<button class="btn" data-act="print-page">Print / PDF</button><button class="btn" data-act="export-period">Export CSV</button>`) +
     `<div class="tabs">${presets}</div>${R.preset === 'custom' ? `<div class="toolbar"><input type="date" class="inp" style="width:auto" value="${R.from}" data-change="rep-from"><span>to</span><input type="date" class="inp" style="width:auto" value="${R.to}" data-change="rep-to"></div>` : ''}
     <div class="kpis">${kpi('Invoiced (excl. tax)', money(sum(issued, invSubtotal), cur), `${issued.length} invoices issued`)}${kpi('Tax invoiced', money(sum(issued, invTax), cur))}${kpi('Payments received', money(sum(pays, p => p.amount), cur), `${pays.length} payments`, 'ok')}${kpi('Avg. days to get paid', avg ? avg.avg + ' days' : '—', avg ? `${avg.n} invoices paid in period` : '')}${kpi('Quotations sent', qst.n, `${qst.c.awarded} awarded · ${qst.c.not_awarded} not awarded · ${qst.c.review} pending`)}${kpi('Quotation win rate', qst.win == null ? '—' : qst.win + '%', 'all currencies')}</div>
     <div class="card"><div class="card-h"><h2>Invoiced vs received — by month · ${cur}</h2></div><div class="card-b">${chart}</div></div>
@@ -924,7 +944,7 @@ function viewQuotes() {
   const periods = [['3m', 'Last 3 months'], ['6m', 'Last 6 months'], ['12m', 'Last 12 months'], ['fy', 'This fiscal year'], ['all', 'All time']].map(([k, l]) => `<button class="${UI.qPeriod === k ? 'on' : ''}" data-act="q-period" data-p="${k}">${l}</button>`).join('');
   const tabs = [['all', 'All', st.n], ['review', 'Under review', st.c.review], ['due', 'Follow-up due', due.length], ['awarded', 'Awarded', st.c.awarded], ['not_awarded', 'Not awarded', st.c.not_awarded], ['hold', 'On hold', st.c.hold]].map(([k, l, n]) => `<button class="${UI.qFilter === k ? 'on' : ''}" data-act="q-filter" data-f="${k}">${l} (${n})</button>`).join('');
   const rows = list.map(x => { const c = getClient(x.clientId), r = curRev(x); return `<tr class="click" data-go="quote/${x.id}"><td style="white-space:nowrap"><b>${esc(x.number)}</b><div class="small muted">Rev ${esc(r.rev)} · ${r.kind === 'email' ? 'Email' : 'Quotation'}</div></td><td>${esc(c ? c.name : '—')}<div class="small muted">${esc(x.projectName || '')}</div></td><td class="num">${money(r.amount, x.currency)}</td><td class="small hide-m">${fmtDate(r.date)}</td><td>${qchip(x.status)}</td><td class="hide-m">${qFollowText(x)}</td></tr>`; }).join('');
-  return ph('Quotations', 'Upload what you send to clients — quotations or emails — and track the decision', `<button class="btn pri" data-act="q-new">+ New quotation</button>`) +
+  return ph('Quotations', 'Upload what you send to clients — quotations or emails — and track the decision', `<button class="btn" data-act="print-page">Print / PDF</button><button class="btn pri" data-act="q-new">+ New quotation</button>`) +
     `<div class="tabs">${periods}</div>
     <div class="kpis">${kpi('Quotations sent', st.n, `Value ${st.val()}`)}${kpi('Awarded', st.c.awarded, st.val('awarded'), 'ok')}${kpi('Not awarded', st.c.not_awarded, st.val('not_awarded'), st.c.not_awarded ? 'bad' : '')}${kpi('Under review', st.c.review, st.val('review'))}${kpi('Win rate', st.win == null ? '—' : st.win + '%', 'awarded ÷ (awarded + not awarded)')}${kpi('Follow-ups due', due.length, 'under review, follow-up date reached', due.length ? 'warn' : '')}</div>
     ${st.n ? `<div class="card"><div class="card-b">${segBar(st.c, st.n)}</div></div>` : ''}
@@ -1098,9 +1118,9 @@ async function textFromBlob(blob, name, status) {
   if (n.endsWith('.eml')) t = emlToText(t); else if (/<html|<body|<p[ >]|<table/i.test(t)) t = htmlToText(t);
   return t;
 }
-const NOT_MILESTONE = /\b(vat|tax|taxes|hst|gst|pst|qst|tva|interest|penalt\w*|late|discount|retention|holdback|withholding|insurance|markup|overhead|profit|margin|escalation)\b/i;
+const NOT_MILESTONE = /\b(remaining|vat|tax|taxes|hst|gst|pst|qst|tva|interest|penalt\w*|late|discount|retention|holdback|withholding|insurance|markup|overhead|profit|margin|escalation)\b/i;
 function cleanItemName(s) {
-  let t = ' ' + s + ' ';
+  let t = ' ' + s.replace(/^[^A-Za-z0-9(]+/, '').replace(/^(?:[eo«»]\s+)(?=\d{1,3}\s?%)/i, '') + ' ';
   t = t.replace(/\(\s*\d{1,3}(?:[.,]\d{1,2})?\s?%\s*\)/g, ' ').replace(/\d{1,3}(?:[.,]\d{1,2})?\s?%/g, ' ');
   t = t.replace(/\b(?:USD|CAD|EUR|SAR|XOF|FCFA|CFA|AED|GBP|US\$|C\$|\$|€|£)\s?[\d.,\s]+\b/gi, ' ').replace(/\b\d{1,3}(?:[,\s]\d{3})+(?:\.\d+)?\b/g, ' ');
   t = t.replace(/\b(?:of|from)\s+(?:the\s+)?(?:total\s+)?(?:contract|lump[\s-]?sum|agreed|project|quotation|quoted|engineering)?\s*(?:value|price|amount|fees?|sum|total)\b/gi, ' ').replace(/\bof\s+(?:the\s+)?total\b/gi, ' ');
@@ -1112,8 +1132,17 @@ function cleanItemName(s) {
 }
 function detectBreakdown(text) {
   const out = [], seen = new Set();
-  const lines = String(text || '').replace(/\u00a0/g, ' ').split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const raw = String(text || '').replace(/\u00a0/g, ' ').split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim());
   const pctRe = /(\d{1,3}(?:[.,]\d{1,2})?)\s?%/g;
+  // join clauses that wrap onto the next line(s): "10% upon receipt of the package and" + "prior to commencement."
+  const lines = [];
+  for (let i = 0; i < raw.length; i++) {
+    let l = raw[i]; if (!l) continue;
+    if (/\d\s?%/.test(l)) {
+      while (i + 1 < raw.length && raw[i + 1] && !/\d\s?%/.test(raw[i + 1]) && !/[.;:!?]$/.test(l) && (/^[a-z(]/.test(raw[i + 1]) || /\b(the|and|of|by|for|from|to|with|a|an|or|in|on|at|per|upon)$/i.test(l)) && l.length < 400) { l += ' ' + raw[++i]; }
+    }
+    lines.push(l);
+  }
   for (const line of lines) {
     const count = (line.match(pctRe) || []).length; if (!count) continue;
     const chunks = count === 1 ? [line] : line.split(/\s*(?:;|•|\|)\s*|,\s+(?=[^,]*\d\s?%)|\s+and\s+(?=[^,;]*\d\s?%)/i);
@@ -1122,7 +1151,7 @@ function detectBreakdown(text) {
       const v = num(m[0][1].replace(',', '.')); if (!(v > 0 && v <= 100)) continue;
       const sent = ch.split(/(?<=[.!?])\s+(?=\S)/).find(x => /\d\s?%/.test(x)) || ch;
       const name = cleanItemName(sent);
-      if (!/[a-z]{3}/i.test(name) || name.length > 110) continue;
+      if (!/[a-z]{3}/i.test(name) || name.length > 200) continue;
       const key = name.toLowerCase() + '|' + v; if (seen.has(key)) continue; seen.add(key);
       out.push({ name, pct: v, on: !NOT_MILESTONE.test(ch) });
     }
@@ -1322,6 +1351,14 @@ const ACT = {
   'delete-invoice': async el => { if (await ask('Delete this draft?')) { await del('invoice', el.dataset.id); go('invoices'); } },
   dup: el => openDuplicate(el.dataset.id),
   'edit-invoice': el => { UI.editor = null; go('edit-invoice/' + el.dataset.id); },
+  'print-page': () => {
+    if (EMBEDDED && !CLOUD) return toast('Print / Save as PDF works in the deployed app (browser print dialog).');
+    document.body.classList.add('print-report');
+    let st = document.getElementById('pagesize'); if (!st) { st = document.createElement('style'); st.id = 'pagesize'; document.head.appendChild(st); }
+    st.textContent = '@page{size:A4 landscape;margin:10mm}';
+    const done = () => { document.body.classList.remove('print-report'); st.textContent = ''; window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done); setTimeout(() => window.print(), 50);
+  },
   print: () => { if (EMBEDDED && !CLOUD) return toast('Print / Save as PDF works in the deployed app (browser print dialog).'); window.print(); },
   'ed-rest': el => { const E = UI.editor, p = getProject(E.projectId); const rem = r2(100 - taskInvoicedPct(p.id, el.dataset.tid, E.id)); E.pcts[el.dataset.tid] = rem; const inp = document.querySelector(`[data-input="ed-pct"][data-tid="${el.dataset.tid}"]`); if (inp) inp.value = rem; updateEditorTotals(); },
   'ed-xadd': () => { UI.editor.extras.push({ id: uid(), description: '', amount: '' }); rerender(); },
