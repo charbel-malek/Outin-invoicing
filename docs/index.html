@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>OUTIN Invoicing</title>
-<meta name="claude:search" content="Invoicing and contract billing app for a façade engineering consultancy, similar to Zoho Invoice. Track lump-sum projects broken into percentage milestones and change orders, generate progress invoices, mark them sent and paid, and see receivables, overdue invoices and average days to get paid on a dashboard.">
+<meta name="claude:search" content="Invoicing and contract billing app for a façade engineering consultancy, similar to Zoho Invoice. Track lump-sum projects broken into percentage milestones and change orders, generate progress invoices, mark them sent and paid, issue a formal statement of account per client or per project as a PDF, and see receivables, overdue invoices and average days to get paid on a dashboard.">
 <meta name="theme-color" content="#0d2b45">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -149,6 +149,23 @@ tfoot td{font-weight:650;background:#fafbfc;border-top:1px solid var(--line)}
 .invdoc .thanks{margin-top:28px;padding-top:12px;border-top:1px solid #e3e8ef;color:#6b7a8c;font-size:11.5px;text-align:center}
 .stamp{display:inline-block;border:2px solid var(--ok);color:var(--ok);padding:2px 10px;border-radius:4px;font-weight:800;letter-spacing:2px;transform:rotate(-6deg);margin-top:8px}
 .stamp.void{border-color:#8a96a3;color:#8a96a3}
+.invdoc.stmt .ttl h2{font-size:23px;letter-spacing:2px;line-height:1.1}
+.stmt .sec{margin:22px 0 6px}
+.stmt .nw{white-space:nowrap}
+.stmt table.items th,.stmt table.items td{padding:7px 6px}
+.stmt table.items td{font-size:11.5px}
+.stmt .sums{table-layout:auto}
+.stmt .sums td{background:#f3f6f9;border:none;border-right:3px solid #fff;padding:10px 12px;font-weight:700;font-size:13.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.stmt .sums span{display:block;font-size:10.5px;color:#6b7a8c;font-weight:550;margin-bottom:2px}
+.stmt .sums .due{background:var(--navy);color:#fff;border-right:none;font-size:15px}
+.stmt .sums .due span{color:#cfdbe8}
+.stmt .age{margin-top:10px}
+.stmt .age th,.stmt .age td{text-align:right;padding:6px 8px;border:none;border-bottom:1px solid #e3e8ef;text-transform:none;letter-spacing:0;white-space:nowrap}
+.stmt .age td{font-weight:700;font-size:12px}
+.stf input,.stf select{min-height:38px}
+.stopts{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px}
+.stopts label{display:flex;align-items:center;gap:7px;cursor:pointer}
+.lnk{color:var(--accent);cursor:pointer;font-weight:600}
 .mobnav{display:none}
 .tip{position:fixed;z-index:70;background:#0d2b45;color:#fff;padding:7px 10px;border-radius:7px;font-size:12.5px;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.2);white-space:pre-line;max-width:260px}
 .chart{display:flex;align-items:flex-end;gap:10px;height:220px;padding:8px 4px 0;border-bottom:1px solid #c2c2c2;position:relative;overflow-x:auto}
@@ -188,7 +205,13 @@ tfoot td{font-weight:650;background:#fafbfc;border-top:1px solid var(--line)}
   .invdoc{padding:24px 18px;min-height:0}
   .invdoc .parties,.invdoc .foot{flex-direction:column;gap:14px}
   .doc-wrap{padding:8px}
-  .hide-m{display:none}
+  .hide-m,.mobnav .only-d{display:none}
+  .stmt .top{flex-direction:column}
+  .stmt .ttl,.stmt .meta td:first-child{text-align:left}
+  .stmt .meta{margin-left:0}
+  .stmt .meta td:first-child{padding-left:0}
+  .stmt .sums tr{display:grid;grid-template-columns:1fr 1fr;gap:3px}
+  .stmt .sums .due{grid-column:1/-1}
 }
 @media print{
   body{background:#fff}
@@ -205,6 +228,10 @@ tfoot td{font-weight:650;background:#fafbfc;border-top:1px solid var(--line)}
   .invdoc .foot{margin-top:16px}
   .invdoc .thanks{margin-top:18px}
   .invdoc .summary,.invdoc table.items tr,.invdoc .totals{break-inside:avoid}
+  .stmt .top{flex-direction:row}.stmt .ttl{text-align:right}.stmt .meta{margin-left:auto}
+  .stmt table.items th,.stmt table.items td{padding:5px 4px;font-size:10px}.stmt table.items th{font-size:9px;letter-spacing:0}.stmt .age,.stmt .sums{break-inside:avoid}
+  .stmt .sums tr{display:table-row}.stmt .tw{overflow:visible}
+  .stmt td,.stmt th{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body.print-report{font-size:11px}
   body.print-report *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body.print-report .ph{display:flex!important;margin-bottom:10px}
@@ -242,7 +269,7 @@ const CFG = window.OUTIN_CONFIG || {};
 const CLOUD = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
 let sb = null;
 const S = { clients: [], projects: [], invoices: [], quotes: [], settings: null };
-const UI = { dashCur: null, invFilter: 'all', qFilter: 'all', qPeriod: '6m', qSearch: '', invSearch: '', invProject: '', projFilter: 'active', projSearch: '', editor: null, rep: { preset: 'fy', from: '', to: '', cur: '' }, pendingRemote: false };
+const UI = { dashCur: null, invFilter: 'all', qFilter: 'all', qPeriod: '6m', qSearch: '', invSearch: '', invProject: '', projFilter: 'active', projSearch: '', editor: null, rep: { preset: 'fy', from: '', to: '', cur: '' }, stmt: { from: '', to: '', cur: '', refs: true, contract: true }, pendingRemote: false };
 
 const DEFAULT_SETTINGS = {
   companyName: 'OUTIN Façade Consultancy & Engineering',
@@ -440,14 +467,15 @@ const IC = {
   rep: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 20V10M10 20V4M16 20v-8M22 20H2"/></svg>',
   set: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>'
 };
-const NAV = [['dashboard', 'Dashboard', 'dash'], ['quotes', 'Quotes', 'quo'], ['projects', 'Projects', 'proj'], ['invoices', 'Invoices', 'inv'], ['clients', 'Clients', 'cli'], ['reports', 'Reports', 'rep'], ['settings', 'Settings', 'set']];
+IC.sta = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h3M8 16h3M15 12h1M15 16h1"/></svg>';
+const NAV = [['dashboard', 'Dashboard', 'dash'], ['quotes', 'Quotes', 'quo'], ['projects', 'Projects', 'proj'], ['invoices', 'Invoices', 'inv'], ['clients', 'Clients', 'cli'], ['statement', 'Statements', 'sta'], ['reports', 'Reports', 'rep'], ['settings', 'Settings', 'set']];
 
 /* ---------- shell & routing ---------- */
-function route() { const h = (location.hash || '#/dashboard').slice(2).split('/'); return { name: h[0] || 'dashboard', id: h[1] ? decodeURIComponent(h[1]) : null }; }
+function route() { const h = (location.hash || '#/dashboard').slice(2).split('/'); return { name: h[0] || 'dashboard', id: h[1] ? decodeURIComponent(h[1]) : null, id2: h[2] ? decodeURIComponent(h[2]) : null }; }
 const go = path => { location.hash = '#/' + path; };
 function shell(content) {
-  const r = route().name; const top = { quote: 'quotes', project: 'projects', invoice: 'invoices', 'new-invoice': 'invoices', 'edit-invoice': 'invoices' }[r] || r;
-  const nav = NAV.map(([k, l, i]) => `<a href="#/${k}" class="${top === k ? 'on' : ''}">${IC[i]}<span>${l}</span></a>`).join('');
+  const r = route().name; const top = { quote: 'quotes', template: 'invoices', project: 'projects', invoice: 'invoices', 'new-invoice': 'invoices', 'edit-invoice': 'invoices' }[r] || r;
+  const nav = NAV.map(([k, l, i]) => `<a href="#/${k}" class="${top === k ? 'on' : ''}${k === 'statement' ? ' only-d' : ''}">${IC[i]}<span>${l}</span></a>`).join('');
   const banner = CLOUD ? (UI.pendingRemote ? `<div class="banner noprint">A teammate updated data. <a href="#" data-act="reload">Refresh view</a></div>` : '') :
     `<div class="banner noprint"><b>Preview mode.</b> Data is stored in this browser only. Connect the free database (see setup guide) to share with Najib and the accountant.</div>`;
   return `<div class="app"><aside class="side"><div class="brand"><b>OUTIN</b><span>Invoicing &amp; Contract Billing</span></div><nav class="nav">${nav}</nav><div class="side-foot">${CLOUD ? 'Signed in · <a href="#" data-act="signout" style="color:#cfdbe8">Sign out</a>' : 'Preview mode'}</div></aside>
@@ -464,9 +492,11 @@ function render() {
       case 'invoice': html = viewInvoice(r.id); break;
       case 'new-invoice': html = viewEditor(r.id, null); break;
       case 'edit-invoice': html = viewEditor(null, r.id); break;
+      case 'template': html = viewTemplate(); break;
       case 'clients': html = viewClients(); break;
       case 'quotes': html = viewQuotes(); break;
       case 'quote': html = viewQuote(r.id); break;
+      case 'statement': html = viewStatement(); break;
       case 'reports': html = viewReports(); break;
       case 'settings': html = viewSettings(); break;
       default: html = viewDashboard();
@@ -475,6 +505,7 @@ function render() {
   const y = window.scrollY;
   $('#root').innerHTML = shell(html);
   if (UI.keepScroll) { window.scrollTo(0, y); UI.keepScroll = false; } else window.scrollTo(0, 0);
+  if (r.name === 'statement' && r.id) pdfReady().catch(() => { }); // load ahead so the PDF is instant
   if (r.name === 'new-invoice' || r.name === 'edit-invoice') updateEditorTotals();
 }
 const rerender = () => { UI.keepScroll = true; render(); };
@@ -542,7 +573,7 @@ function viewInvoices() {
   const tabs = [['all', 'All'], ['draft', 'Draft'], ['open', 'Awaiting payment'], ['overdue', 'Overdue'], ['paid', 'Paid'], ['void', 'Void']].map(([k, l]) => `<button class="${f === k ? 'on' : ''}" data-act="invfilter" data-f="${k}">${l} (${cnt(k)})</button>`).join('');
   const totalsByCur = {}; list.filter(isOpen).forEach(i => { totalsByCur[i.currency] = (totalsByCur[i.currency] || 0) + invBalance(i); });
   const tot = Object.entries(totalsByCur).map(([c, v]) => money(v, c)).join(' · ');
-  return ph('Invoices', tot ? `Outstanding in this view: ${tot}` : '', `<button class="btn" data-act="print-page">Print / PDF</button><button class="btn" data-act="export-invoices">Export CSV</button><button class="btn pri" data-act="quick-invoice">+ New invoice</button>`) +
+  return ph('Invoices', tot ? `Outstanding in this view: ${tot}` : '', `<a class="btn" href="#/template">View template</a><button class="btn" data-act="print-page">Print / PDF</button><button class="btn" data-act="export-invoices">Export CSV</button><button class="btn pri" data-act="quick-invoice">+ New invoice</button>`) +
     `<div class="tabs">${tabs}</div><div class="toolbar"><input class="inp" placeholder="Search number, client, project…" value="${esc(UI.invSearch)}" data-input="invsearch"><select class="inp" style="max-width:240px" data-change="invproject"><option value="">All projects</option>${S.projects.map(p => `<option value="${p.id}" ${UI.invProject === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
     <div class="card"><div class="tw">${invoiceTable(list, false)}</div></div>`;
 }
@@ -581,6 +612,15 @@ function invoiceDoc(inv) {
     ${summary}
     <div class="foot"><div><div class="lbl">Payment details</div><div class="pre">${esc(s.bankDetails)}</div></div><div><div class="lbl">Notes</div><div class="pre">${esc(inv.notes || '')}</div></div></div>
     <div class="thanks">Thank you for your business — ${esc(s.companyName)}</div></div>`;
+}
+/* the same template every invoice uses, shown with blank placeholders; nothing is saved */
+function viewTemplate() {
+  const s = S.settings, cur = s.baseCurrency, t = todayISO();
+  const c = { id: '_t', name: 'Client name', contact: 'Contact person', address: 'Client billing address' }, p = { id: '_t', name: 'Project name', code: 'Project reference', location: 'Location', poRef: 'Client reference', contractValue: 0, changeOrders: [], tasks: [] };
+  const line = d => ({ taskId: '_t', group: 'base', description: d, itemValue: 0, pct: 0, prevPct: 0, amount: 0 });
+  const inv = { id: '_t', number: nextInvoiceNumber().number, clientId: '_t', projectId: '_t', currency: cur, taxRate: 0, status: 'draft', issueDate: t, termsDays: num(s.defaultTermsDays), dueDate: addDays(t, s.defaultTermsDays), lines: [line('Task or milestone 1'), line('Task or milestone 2')], payments: [], notes: s.defaultNotes };
+  let doc; S.clients.push(c); S.projects.push(p); try { doc = invoiceDoc(inv); } finally { S.clients.pop(); S.projects.pop(); }
+  return ph('Invoice template', 'How every new invoice will look. The blanks fill in from the client, project and Settings.', `<button class="btn" data-act="print">Print / PDF</button><a class="btn" href="#/settings">Edit company details</a>`) + `<div class="doc-wrap">${doc}</div>`;
 }
 function viewInvoice(id) {
   const inv = getInvoice(id); if (!inv) return ph('Invoice not found', '', '<a class="btn" href="#/invoices">Back</a>');
@@ -754,7 +794,7 @@ function viewProject(id) {
   const cos = (p.changeOrders || []).map(co => `<div class="card"><div class="card-h"><h2>Change order ${esc(co.number || '')} — ${esc(co.title || '')}</h2><div style="display:flex;gap:8px;align-items:center"><span class="small muted">${fmtDate(co.date)}${co.ref ? ' · ' + esc(co.ref) : ''}</span><b>${money(co.value, cur)}</b><button class="btn sm" data-act="edit-co" data-pid="${p.id}" data-coid="${co.id}">Edit</button></div></div>${taskTable(p, co.id)}</div>`).join('');
   const invs = projInvoices(p.id).sort((a, b) => (b.issueDate || '').localeCompare(a.issueDate || ''));
   return ph(esc(p.name), `${esc(p.code || '')}${p.code ? ' · ' : ''}${esc(c ? c.name : 'No client')} · ${cur}${p.location ? ' · ' + esc(p.location) : ''} <span class="chip c-${stCls}">${{ active: 'Active', completed: 'Completed', hold: 'On hold' }[p.status || 'active']}</span>`,
-    `<button class="btn" data-act="print-page">Print / PDF</button><button class="btn" data-act="edit-project" data-id="${p.id}">Edit project</button><button class="btn" data-act="new-co" data-pid="${p.id}">+ Change order</button><a class="btn pri" href="#/new-invoice/${p.id}">+ New invoice</a>`) +
+    `<button class="btn" data-act="print-page">Print / PDF</button>${c ? `<a class="btn" href="#/statement/${c.id}/${p.id}">Statement of account</a>` : ''}<button class="btn" data-act="edit-project" data-id="${p.id}">Edit project</button><button class="btn" data-act="new-co" data-pid="${p.id}">+ Change order</button><a class="btn pri" href="#/new-invoice/${p.id}">+ New invoice</a>`) +
     `<div class="kpis">${kpi('Original contract', money(p.contractValue, cur))}${kpi('Change orders', money(sum(p.changeOrders || [], c => c.value), cur), `${(p.changeOrders || []).length} CO${(p.changeOrders || []).length === 1 ? '' : 's'}`)}${kpi('Revised contract', money(st.total, cur))}${kpi('Invoiced to date', money(st.issued, cur), `${st.pct.toFixed(1)}% of contract${st.drafts ? ` · ${money(st.drafts, cur)} in drafts` : ''}`, 'ok')}${kpi('Left to invoice', money(st.left, cur))}${kpi('Outstanding (unpaid)', money(st.outstanding, cur), `Received ${money(st.received, cur)}`, st.outstanding ? 'warn' : '')}</div>
     ${(() => { const q = S.quotes.find(q => q.projectId === p.id); return q ? `<div class="card"><div class="card-b small">Awarded from quotation <a href="#/quote/${q.id}"><b>${esc(q.number)} Rev ${esc(curRev(q).rev)}</b></a> · ${money(curRev(q).amount, q.currency)} · sent ${fmtDate(curRev(q).date)}</div></div>` : ''; })()}
     <div class="card"><div class="card-b">${bar(st.pct, true)}<div class="small muted" style="margin-top:6px">${st.pct.toFixed(1)}% invoiced · ${money(st.left, cur)} remaining</div></div></div>
@@ -771,10 +811,161 @@ function viewClients() {
   const rows = S.clients.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(c => {
     const invs = S.invoices.filter(i => i.clientId === c.id); const out = {}; invs.filter(isOpen).forEach(i => { out[i.currency] = (out[i.currency] || 0) + invBalance(i); });
     const od = invs.filter(i => invState(i) === 'overdue').length; const avg = avgDaysToPay(invs);
-    return `<tr class="click" data-act="edit-client" data-id="${c.id}"><td><b>${esc(c.name)}</b><div class="small muted">${esc(c.contact || '')}${c.email ? ' · ' + esc(c.email) : ''}</div></td><td class="num">${S.projects.filter(p => p.clientId === c.id).length}</td><td class="num">${Object.entries(out).map(([k, v]) => money(v, k)).join('<br>') || '—'}</td><td class="num hide-m">${od ? `<span class="bad">${od}</span>` : '0'}</td><td class="num hide-m">${avg ? avg.avg + ' d' : '—'}</td></tr>`;
+    return `<tr class="click" data-act="edit-client" data-id="${c.id}"><td><b>${esc(c.name)}</b><div class="small muted">${esc(c.contact || '')}${c.email ? ' · ' + esc(c.email) : ''}</div></td><td class="num">${S.projects.filter(p => p.clientId === c.id).length}</td><td class="num">${Object.entries(out).map(([k, v]) => money(v, k)).join('<br>') || '—'}</td><td class="num hide-m">${od ? `<span class="bad">${od}</span>` : '0'}</td><td class="num hide-m">${avg ? avg.avg + ' d' : '—'}</td><td class="num"><button class="btn sm" data-act="stmt-open" data-id="${c.id}">Statement</button></td></tr>`;
   }).join('');
-  return ph('Clients', 'Saved once, used on every invoice', `<button class="btn" data-act="print-page">Print / PDF</button><button class="btn pri" data-act="new-client">+ New client</button>`) +
-    `<div class="card"><div class="tw">${rows ? `<table><thead><tr><th>Client</th><th class="num">Projects</th><th class="num">Outstanding</th><th class="num hide-m">Overdue</th><th class="num hide-m">Avg. days to pay</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">No clients yet.</div>'}</div></div>`;
+  return ph('Clients', 'Saved once, used on every invoice', `<a class="btn" href="#/statement">Statements of account</a><button class="btn" data-act="print-page">Print / PDF</button><button class="btn pri" data-act="new-client">+ New client</button>`) +
+    `<div class="card"><div class="tw">${rows ? `<table><thead><tr><th>Client</th><th class="num">Projects</th><th class="num">Outstanding</th><th class="num hide-m">Overdue</th><th class="num hide-m">Avg. days to pay</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">No clients yet.</div>'}</div></div>`;
+}
+
+/* ---------- STATEMENT OF ACCOUNT ---------- */
+/* Issued invoices and their payments only: drafts and void invoices never appear. All amounts include tax. */
+const invDue = i => i.dueDate || addDays(i.issueDate || todayISO(), i.termsDays);
+const amt = (n, cur) => { n = num(n); const d = CUR_DECIMALS[cur] ?? 2; return (n < 0 ? '−' : '') + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }); };
+const stmtInvoices = (cid, pid) => S.invoices.filter(i => isIssued(i) && i.clientId === cid && (!pid || i.projectId === pid));
+const AGE_LABELS = ['Not yet due', '1–30 days', '31–60 days', '61–90 days', 'Over 90 days'];
+function stmtData(cid, pid, cur, from, to) {
+  const all = stmtInvoices(cid, pid).filter(i => i.currency === cur);
+  const ev = [];
+  all.forEach(i => {
+    ev.push({ date: i.issueDate, k: 0, inv: i, debit: invTotal(i), credit: 0 });
+    (i.payments || []).forEach(p => ev.push({ date: p.date || i.issueDate, k: 1, inv: i, debit: 0, credit: num(p.amount), note: p.note || '' }));
+  });
+  ev.sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.k - b.k || (a.inv.number || '').localeCompare(b.inv.number || ''));
+  const upto = ev.filter(e => (e.date || '') <= to), before = from ? upto.filter(e => (e.date || '') < from) : [], rows = from ? upto.filter(e => (e.date || '') >= from) : upto;
+  const opening = r2(sum(before, e => e.debit) - sum(before, e => e.credit));
+  let run = opening; rows.forEach(e => { run = r2(run + e.debit - e.credit); e.balance = run; });
+  // position of each invoice at the statement date
+  const open = [], ageing = [0, 0, 0, 0, 0]; let credits = 0; const byP = {};
+  all.forEach(i => {
+    const billed = (i.issueDate || '') <= to ? invTotal(i) : 0, paid = r2(sum((i.payments || []).filter(p => (p.date || i.issueDate || '') <= to), p => p.amount));
+    if (!billed && !paid) return;
+    const bal = r2(billed - paid), g = byP[i.projectId] = byP[i.projectId] || { billed: 0, paid: 0 }; g.billed += billed; g.paid += paid;
+    if (bal > 0.005) { const late = Math.max(0, daysBetween(invDue(i), to) || 0); ageing[late === 0 ? 0 : late <= 30 ? 1 : late <= 60 ? 2 : late <= 90 ? 3 : 4] += bal; open.push({ inv: i, billed, paid, bal, late }); }
+    else if (bal < -0.005) credits += bal;
+  });
+  open.sort((a, b) => invDue(a.inv).localeCompare(invDue(b.inv)));
+  const projects = Object.entries(byP).map(([id, g]) => ({ p: getProject(id) || { name: '—' }, billed: r2(g.billed), paid: r2(g.paid), bal: r2(g.billed - g.paid) })).sort((a, b) => (a.p.name || '').localeCompare(b.p.name || ''));
+  const p = pid ? getProject(pid) : null; let contract = null;
+  if (p) { const done = r2(sum(projInvoices(pid).filter(i => isIssued(i) && (i.issueDate || '') <= to), invContractAmt)); contract = { base: num(p.contractValue), cos: sum(p.changeOrders || [], c => c.value), n: (p.changeOrders || []).length, total: projectTotal(p), done, left: r2(projectTotal(p) - done) }; }
+  return { c: getClient(cid) || {}, p, cur, from, to, rows, opening, invoiced: r2(sum(rows, e => e.debit)), received: r2(sum(rows, e => e.credit)), closing: run, open, ageing: ageing.map(r2), credits: r2(credits), overdue: r2(ageing[1] + ageing[2] + ageing[3] + ageing[4]), projects, contract };
+}
+const stmtPeriod = d => d.from ? `${fmtDate(d.from)} – ${fmtDate(d.to)}` : `All transactions to ${fmtDate(d.to)}`;
+const stmtProj = e => { const p = getProject(e.inv.projectId) || {}; return p.code || p.name || ''; };
+const stmtScope = d => d.projects.length === 1 ? d.projects[0].p.name + (d.projects[0].p.code ? ` (${d.projects[0].p.code})` : '') : `${d.projects.length} projects on this account`;
+const stmtNote = d => `This statement lists invoices issued and payments recorded up to ${fmtDate(d.to)}. All amounts are in ${d.cur} and include applicable taxes. Please let us know if any item differs from your records.`;
+const stmtDesc = (e, d) => e.k ? (UI.stmt.refs && e.note ? `Payment — ${e.note}` : 'Payment') : 'Invoice';
+/* company header: same details as the invoice; untouched placeholder text is never printed */
+function coLines() { const s = S.settings, D = DEFAULT_SETTINGS; return { name: s.companyName, addr: s.companyAddress === D.companyAddress ? '' : (s.companyAddress || ''), contact: [s.companyEmail, s.companyPhone, s.companyWeb].filter(Boolean).join(' · '), tax: s.companyTaxId ? `Tax / Reg. no.: ${s.companyTaxId}` : '', bank: s.bankDetails === D.bankDetails ? '' : (s.bankDetails || '') }; }
+function stmtDoc(d) {
+  const s = S.settings, co = coLines(), { c, p, cur } = d, A = n => amt(n, cur), multi = !p && d.projects.length > 1;
+  const span = multi ? 5 : 4;
+  const rows = d.rows.map(e => `<tr><td class="nw">${fmtDate(e.date)}</td><td class="nw"><b>${esc(e.inv.number)}</b></td><td>${esc(stmtDesc(e, d))}</td>${multi ? `<td>${esc(stmtProj(e))}</td>` : ''}<td class="nw">${e.k ? '' : fmtDate(invDue(e.inv))}</td><td class="num">${e.k ? '' : A(e.debit)}</td><td class="num">${e.k ? A(e.credit) : ''}</td><td class="num">${A(e.balance)}</td></tr>`).join('');
+  return `<div class="invdoc stmt">
+    <div class="top"><div class="co">${s.logo ? `<img class="logo" src="${s.logo}" alt="">` : ''}<b>${esc(co.name)}</b><div>${esc(co.addr)}</div><div>${esc(co.contact)}</div>${co.tax ? `<div>${esc(co.tax)}</div>` : ''}</div>
+      <div class="ttl"><h2>STATEMENT<br>OF ACCOUNT</h2><table class="meta"><tr><td>Statement date</td><td><b>${fmtDate(d.to)}</b></td></tr><tr><td>Period</td><td>${stmtPeriod(d)}</td></tr><tr><td>Currency</td><td>${cur}</td></tr></table></div></div>
+    <div class="parties"><div><div class="lbl">Account of</div><b>${esc(c.name || '')}</b>${c.contact ? `<div>Attn: ${esc(c.contact)}</div>` : ''}<div class="pre">${esc(c.address || '')}</div>${c.email ? `<div>${esc(c.email)}</div>` : ''}${c.taxId ? `<div>Tax no.: ${esc(c.taxId)}</div>` : ''}</div>
+      <div><div class="lbl">Project</div>${p ? `<b>${esc(p.name)}</b>${p.code ? `<div>Ref: ${esc(p.code)}</div>` : ''}${p.location ? `<div>${esc(p.location)}</div>` : ''}${p.poRef ? `<div>Client PO / contract ref.: ${esc(p.poRef)}</div>` : ''}` : `<b>All projects</b><div>${esc(stmtScope(d))}</div>`}</div></div>
+    <table class="sums"><tr><td><span>Opening balance</span>${A(d.opening)}</td><td><span>Invoiced</span>${A(d.invoiced)}</td><td><span>Payments received</span>${A(d.received)}</td><td><span>Overdue</span>${A(d.overdue)}</td><td class="due"><span>Balance due</span>${money(d.closing, cur)}</td></tr></table>
+    <div class="lbl sec">Account activity</div>
+    <div class="tw"><table class="items"><thead><tr><th>Date</th><th>Invoice</th><th>Description</th>${multi ? '<th>Project</th>' : ''}<th>Due date</th><th class="num">Invoiced</th><th class="num">Received</th><th class="num">Balance</th></tr></thead><tbody>
+      ${d.from ? `<tr class="grp"><td colspan="${span + 2}">Opening balance at ${fmtDate(d.from)}</td><td class="num">${A(d.opening)}</td></tr>` : ''}${rows || `<tr><td colspan="${span + 3}" style="color:#6b7a8c">No transactions in this period.</td></tr>`}
+      <tr class="grp"><td colspan="${span}">Total / closing balance</td><td class="num">${A(d.invoiced)}</td><td class="num">${A(d.received)}</td><td class="num">${A(d.closing)}</td></tr></tbody></table></div>
+    ${d.open.length ? `<div class="lbl sec">Outstanding invoices</div><div class="tw"><table class="items"><thead><tr><th>Invoice</th><th>Date</th><th>Due date</th><th class="num">Invoice total</th><th class="num">Paid</th><th class="num">Outstanding</th><th class="num">Days overdue</th></tr></thead><tbody>${d.open.map(o => `<tr><td class="nw"><b>${esc(o.inv.number)}</b></td><td class="nw">${fmtDate(o.inv.issueDate)}</td><td class="nw">${fmtDate(invDue(o.inv))}</td><td class="num">${A(o.billed)}</td><td class="num">${A(o.paid)}</td><td class="num"><b>${A(o.bal)}</b></td><td class="num">${o.late || '—'}</td></tr>`).join('')}</tbody></table></div>
+    <div class="tw"><table class="age"><tr>${AGE_LABELS.map(l => `<th>${l}</th>`).join('')}${d.credits ? '<th>Credits</th>' : ''}</tr><tr>${d.ageing.map(v => `<td>${A(v)}</td>`).join('')}${d.credits ? `<td>${A(d.credits)}</td>` : ''}</tr></table></div>` : ''}
+    ${multi ? `<div class="lbl sec">Balance by project</div><div class="tw"><table class="items"><thead><tr><th>Project</th><th class="num">Invoiced to date</th><th class="num">Received to date</th><th class="num">Balance</th></tr></thead><tbody>${d.projects.map(x => `<tr><td><b>${esc(x.p.name)}</b>${x.p.code ? ` · ${esc(x.p.code)}` : ''}</td><td class="num">${A(x.billed)}</td><td class="num">${A(x.paid)}</td><td class="num">${A(x.bal)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${UI.stmt.contract && d.contract ? `<div class="summary"><div class="lbl">Contract position (excl. tax)</div><table>${stmtContractRows(d).map(([l, v, b]) => `<tr><td>${b ? `<b>${l}</b>` : l}</td><td class="num">${b ? `<b>${v}</b>` : v}</td></tr>`).join('')}</table></div>` : ''}
+    ${co.bank ? `<div class="foot"><div><div class="lbl">Payment details</div><div class="pre">${esc(co.bank)}</div></div></div>` : ''}
+    <div class="thanks">${esc(stmtNote(d))}</div></div>`;
+}
+function stmtContractRows(d) { const k = d.contract, M = n => money(n, d.cur); return [['Original contract value', M(k.base)], ...(k.n ? [[`Approved change orders (${k.n})`, M(k.cos)], ['Revised contract value', M(k.total), 1]] : []), ['Invoiced to date', `${M(k.done)} (${k.total ? (k.done / k.total * 100).toFixed(1) : 0}%)`], ['Balance remaining on contract', M(k.left), 1]]; }
+
+/* what the page is showing now: client/project from the address, the rest from UI.stmt */
+function stmtCurrent() {
+  const r = route(), cid = r.id, pid = r.id2 || ''; const c = getClient(cid); if (!c) return null;
+  const T = UI.stmt, invs = stmtInvoices(cid, pid); const p = getProject(pid);
+  const curs = [...new Set(invs.map(i => i.currency))].sort(); if (!curs.length) curs.push(p ? p.currency : S.settings.baseCurrency);
+  const cur = curs.includes(T.cur) ? T.cur : (curs.find(k => invs.some(i => i.currency === k && isOpen(i))) || curs[0]);
+  return { cid, pid, curs, d: stmtData(cid, pid, cur, T.from, T.to || todayISO()) };
+}
+function viewStatement() {
+  const x = stmtCurrent(), T = UI.stmt;
+  if (!x) {
+    const rows = S.clients.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(c => { const out = {}; stmtInvoices(c.id).forEach(i => { out[i.currency] = (out[i.currency] || 0) + invBalance(i); }); const ps = S.projects.filter(p => p.clientId === c.id);
+      return `<tr><td><b>${esc(c.name)}</b><div class="small">${ps.map(p => `<a href="#/statement/${c.id}/${p.id}">${esc(p.name)}</a>`).join('<br>') || '<span class="muted">No projects</span>'}</div></td><td class="num">${Object.entries(out).filter(([, v]) => Math.abs(v) > 0.005).map(([k, v]) => money(r2(v), k)).join('<br>') || '—'}</td><td class="num"><a class="btn sm" href="#/statement/${c.id}">All projects</a></td></tr>`; }).join('');
+    return ph('Statements of account', 'Choose a client for the full account, or one of its projects') + `<div class="card"><div class="tw">${rows ? `<table><thead><tr><th>Client / project</th><th class="num">Balance due</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">Add a client first.</div>'}</div></div>`;
+  }
+  const { cid, pid, curs, d } = x, s = S.settings, co = coLines();
+  const ids = new Set(stmtInvoices(cid).map(i => i.projectId)); const ps = S.projects.filter(p => p.clientId === cid || ids.has(p.id)).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  const opt = (v, l, on) => `<option value="${esc(v)}" ${on ? 'selected' : ''}>${esc(l)}</option>`;
+  const miss = [!co.addr && 'company address', !co.bank && 'bank details'].filter(Boolean);
+  return ph('Statement of account', `<a href="#/statement">← All clients</a>`, `<button class="btn" data-act="print">Print</button><button class="btn pri" data-act="stmt-pdf">Download PDF</button>`) +
+    `<div class="card noprint"><div class="card-b"><div class="fgrid stf">
+      <div class="f"><label for="st-c">Client</label><select id="st-c" data-change="stmt-client">${S.clients.slice().sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(c => opt(c.id, c.name, c.id === cid)).join('')}</select></div>
+      <div class="f"><label for="st-p">Project</label><select id="st-p" data-change="stmt-project">${opt('', 'All projects', !pid)}${ps.map(p => opt(p.id, p.name + (p.code ? ` (${p.code})` : ''), p.id === pid)).join('')}</select></div>
+      <div class="f"><label for="st-f">From (empty = from the first invoice)</label><input id="st-f" type="date" value="${esc(T.from)}" max="${esc(d.to)}" data-change="stmt-from"></div>
+      <div class="f"><label for="st-t">Statement date</label><input id="st-t" type="date" value="${esc(d.to)}" data-change="stmt-to"></div>
+      ${curs.length > 1 ? `<div class="f"><label for="st-k">Currency</label><select id="st-k" data-change="stmt-cur">${curs.map(k => opt(k, k, k === d.cur)).join('')}</select><div class="hint">This account has invoices in ${curs.join(', ')} — issue one statement per currency.</div></div>` : ''}</div>
+      <div class="stopts"><label><input type="checkbox" data-change="stmt-refs" ${T.refs ? 'checked' : ''}> Show payment references</label>${pid ? `<label><input type="checkbox" data-change="stmt-contract" ${T.contract ? 'checked' : ''}> Show contract position</label>` : ''}</div>
+      ${s.logo ? '' : `<div class="warnbox">No logo is saved yet, so it is missing from statements and invoices. <label class="lnk">Add the OUTIN logo<input type="file" accept="image/png,image/jpeg" data-act-file="logo" style="display:none"></label></div>`}
+      ${miss.length ? `<div class="warnbox">Not filled in yet, so left off the statement: ${miss.join(' and ')}. <a href="#/settings">Open Settings</a></div>` : ''}</div></div>
+    <div class="doc-wrap">${stmtDoc(d)}</div>`;
+}
+
+/* PDF file (vector text, repeated table headers, page numbers) */
+const PDF_LIB = 'https://cdn.jsdelivr.net/npm/pdfmake@0.2.20/build/';
+const pdfReady = async () => { await loadScript(PDF_LIB + 'pdfmake.min.js'); await loadScript(PDF_LIB + 'vfs_fonts.js'); };
+/* any logo format -> PNG, with its size in points to fit a 170 x 52 box */
+const logoPng = src => new Promise(res => { if (!src) return res(null); const im = new Image(); im.onload = () => { const w = im.naturalWidth || 600, h = im.naturalHeight || 200, k = Math.min(1, 1400 / w), cv = document.createElement('canvas'); cv.width = Math.round(w * k); cv.height = Math.round(h * k); cv.getContext('2d').drawImage(im, 0, 0, cv.width, cv.height); res({ image: cv.toDataURL('image/png'), fit: [170, 52], margin: [0, 0, 0, 7] }); }; im.onerror = () => res(null); im.src = src; });
+function stmtPdfDef(d, logo) {
+  const NAVY = '#0d2b45', GREY = '#6b7a8c', LINE = '#e3e8ef', SOFT = '#f3f6f9', co = coLines(), { c, p, cur } = d, A = n => amt(n, cur), multi = !p && d.projects.length > 1;
+  const R = (t, o = {}) => ({ text: t, alignment: 'right', noWrap: true, ...o }), H = (t, r) => ({ text: t, color: '#fff', bold: true, fontSize: 8, fillColor: NAVY, alignment: r ? 'right' : 'left' });
+  const lbl = t => ({ text: t.toUpperCase(), fontSize: 7.5, bold: true, color: GREY, characterSpacing: 0.5, margin: [0, 0, 0, 3] }), sec = t => ({ ...lbl(t), margin: [0, 14, 0, 4], headlineLevel: 1 });
+  const lines = a => a.filter(Boolean).map(t => ({ text: t }));
+  const lay = { hLineWidth: i => i ? 0.6 : 0, vLineWidth: () => 0, hLineColor: () => LINE, paddingLeft: () => 5, paddingRight: () => 5, paddingTop: () => 3.6, paddingBottom: () => 3.6 };
+  const band = cells => cells.map(x => ({ fillColor: SOFT, bold: true, ...x }));
+  const n = multi ? 8 : 7, span = multi ? 5 : 4, blanks = k => Array.from({ length: k }, () => ({ text: '' }));
+  const body = [[H('Date'), H('Invoice'), H('Description'), ...(multi ? [H('Project')] : []), H('Due date'), H('Invoiced', 1), H('Received', 1), H('Balance', 1)]];
+  if (d.from) body.push(band([{ text: `Opening balance at ${fmtDate(d.from)}`, colSpan: n - 1 }, ...blanks(n - 2), R(A(d.opening))]));
+  d.rows.forEach(e => body.push([{ text: fmtDate(e.date), noWrap: true }, { text: e.inv.number || '', bold: true }, stmtDesc(e, d), ...(multi ? [stmtProj(e)] : []), { text: e.k ? '' : fmtDate(invDue(e.inv)), noWrap: true }, R(e.k ? '' : A(e.debit)), R(e.k ? A(e.credit) : ''), R(A(e.balance))]));
+  if (!d.rows.length) body.push([{ text: 'No transactions in this period.', color: GREY, colSpan: n }, ...blanks(n - 1)]);
+  body.push(band([{ text: 'Total / closing balance', colSpan: span }, ...blanks(span - 1), R(A(d.invoiced)), R(A(d.received)), R(A(d.closing))]));
+  const box = (l, v, due) => ({ stack: [{ text: l, fontSize: 7.5, color: due ? '#cfdbe8' : GREY, margin: [0, 0, 0, 2] }, { text: v, bold: true, fontSize: due ? 11.5 : 10, color: due ? '#fff' : '#1b2430', noWrap: true }], fillColor: due ? NAVY : SOFT });
+  const content = [
+    { columns: [{ width: '*', stack: [...(logo ? [logo] : []), { text: co.name, bold: true, fontSize: 12, color: NAVY, margin: [0, 0, 0, 2] }, ...lines([co.addr, co.contact, co.tax]).map(t => ({ ...t, color: '#4a5868' }))] },
+      { width: 205, stack: [{ text: 'STATEMENT\nOF ACCOUNT', bold: true, fontSize: 18, color: NAVY, alignment: 'right', characterSpacing: 1, lineHeight: 1.05, margin: [0, 0, 0, 6] }, { table: { widths: ['*', 'auto'], body: [['Statement date', { text: fmtDate(d.to), bold: true }], ['Period', stmtPeriod(d)], ['Currency', cur]].map(([a, b]) => [{ text: a, color: GREY, alignment: 'right' }, b]) }, layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingTop: () => 1, paddingBottom: () => 1, paddingLeft: () => 8, paddingRight: () => 0 } }] }] },
+    { columns: [{ stack: [lbl('Account of'), { text: c.name || '', bold: true }, ...lines([c.contact && `Attn: ${c.contact}`, c.address, c.email, c.taxId && `Tax no.: ${c.taxId}`])] }, { stack: [lbl('Project'), ...(p ? [{ text: p.name, bold: true }, ...lines([p.code && `Ref: ${p.code}`, p.location, p.poRef && `Client PO / contract ref.: ${p.poRef}`])] : [{ text: 'All projects', bold: true }, { text: stmtScope(d) }])] }], columnGap: 24, margin: [0, 22, 0, 16] },
+    { table: { widths: ['*', '*', '*', '*', 'auto'], body: [[box('Opening balance', A(d.opening)), box('Invoiced', A(d.invoiced)), box('Payments received', A(d.received)), box('Overdue', A(d.overdue)), box('Balance due', money(d.closing, cur), 1)]] }, layout: { hLineWidth: () => 0, vLineWidth: i => i && i < 5 ? 2 : 0, vLineColor: () => '#fff', paddingLeft: () => 8, paddingRight: () => 8, paddingTop: () => 7, paddingBottom: () => 7 } },
+    sec('Account activity'),
+    { table: { headerRows: 1, dontBreakRows: true, widths: multi ? [51, 64, '*', 58, 51, 'auto', 'auto', 'auto'] : [55, 72, '*', 55, 'auto', 'auto', 'auto'], body }, layout: lay, fontSize: 8.5 }];
+  if (d.open.length) content.push(sec('Outstanding invoices'),
+    { table: { headerRows: 1, dontBreakRows: true, widths: ['*', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto'], body: [[H('Invoice'), H('Date'), H('Due date'), H('Invoice total', 1), H('Paid', 1), H('Outstanding', 1), H('Days overdue', 1)], ...d.open.map(o => [{ text: o.inv.number || '', bold: true }, { text: fmtDate(o.inv.issueDate), noWrap: true }, { text: fmtDate(invDue(o.inv)), noWrap: true }, R(A(o.billed)), R(A(o.paid)), R(A(o.bal), { bold: true }), R(o.late ? String(o.late) : '—')])] }, layout: lay, fontSize: 8.5 },
+    { unbreakable: true, margin: [0, 8, 0, 0], table: { widths: Array(d.credits ? 6 : 5).fill('*'), body: [[...AGE_LABELS, ...(d.credits ? ['Credits'] : [])].map(t => R(t, { color: GREY, fontSize: 7.5, fillColor: SOFT })), [...d.ageing, ...(d.credits ? [d.credits] : [])].map(v => R(A(v), { bold: true }))] }, layout: lay, fontSize: 8.5 });
+  if (multi) content.push(sec('Balance by project'), { table: { headerRows: 1, dontBreakRows: true, widths: ['*', 'auto', 'auto', 'auto'], body: [[H('Project'), H('Invoiced to date', 1), H('Received to date', 1), H('Balance', 1)], ...d.projects.map(x => [{ text: [{ text: x.p.name, bold: true }, x.p.code ? ` · ${x.p.code}` : ''] }, R(A(x.billed)), R(A(x.paid)), R(A(x.bal))])] }, layout: lay, fontSize: 8.5 });
+  if (UI.stmt.contract && d.contract) content.push({ unbreakable: true, stack: [sec('Contract position (excl. tax)'), { table: { widths: ['*', 'auto'], body: stmtContractRows(d).map(([l, v, b]) => [{ text: l, bold: !!b }, R(v, { bold: !!b })]) }, layout: lay, fontSize: 8.5 }] });
+  content.push({ unbreakable: true, stack: [...(co.bank ? [sec('Payment details'), { text: co.bank }] : []), { text: stmtNote(d), color: GREY, fontSize: 8, margin: [0, 14, 0, 0] }] });
+  return { pageSize: 'A4', pageMargins: [40, 40, 40, 46], info: { title: `Statement of account — ${c.name || ''}`, author: co.name }, defaultStyle: { fontSize: 9, lineHeight: 1.15, color: '#1b2430' }, content,
+    pageBreakBefore: (node, following) => node.headlineLevel === 1 && following.length === 0,
+    footer: (i, tot) => ({ margin: [40, 12, 40, 0], columns: [{ text: `${co.name} · Statement of account · ${fmtDate(d.to)}`, color: GREY, fontSize: 7.5 }, { text: `Page ${i} of ${tot}`, alignment: 'right', color: GREY, fontSize: 7.5, width: 70 }] }) };
+}
+async function saveFile(name, blob) {
+  if (EMBEDDED && !CLOUD) { const dl = window.claude && window.claude.use ? await window.claude.use('downloads') : null; if (!dl) return toast('Downloads work in the deployed app.'); await dl.save({ filename: name, data: blob }); return; }
+  const file = new File([blob], name, { type: blob.type });
+  // phones: share sheet (WhatsApp, Mail, Files); anything else downloads
+  if (matchMedia('(pointer:coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) { try { return await navigator.share({ files: [file] }); } catch (e) { if (e.name === 'AbortError') return; } }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+}
+async function stmtPdf(btn) {
+  const x = stmtCurrent(); if (!x) return; const { d } = x;
+  // the PDF font covers Latin, Greek and Cyrillic; other scripts (Arabic…) go through the browser's own print to PDF
+  if (/[\u0590-\u1DFF\u2E80-\uD7FF\uF900-\uFEFC]/.test($('.stmt').textContent)) { toast('Contains Arabic or similar text — choose “Save as PDF” in the print window'); return setTimeout(ACT.print, 900); }
+  btn.disabled = true; btn.textContent = 'Preparing PDF…';
+  try {
+    await pdfReady(); const def = stmtPdfDef(d, await logoPng(S.settings.logo));
+    const blob = await new Promise((res, rej) => { setTimeout(() => rej(new Error('the PDF took too long — use Print instead')), 25000); try { window.pdfMake.createPdf(def).getBlob(res); } catch (e) { rej(e); } });
+    const part = t => safeName(t).replace(/_+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
+    await saveFile(['OUTIN_Statement', part(d.c.name), d.p && part(d.p.code || d.p.name), x.curs.length > 1 && d.cur, d.to].filter(Boolean).join('_') + '.pdf', blob);
+  } catch (e) { console.error(e); toast('PDF not saved: ' + (e.message || e), 'err'); }
+  btn.disabled = false; btn.textContent = 'Download PDF';
 }
 
 /* ---------- REPORTS ---------- */
@@ -845,7 +1036,7 @@ function viewSettings() {
       ${ta('defaultNotes', 'Default invoice notes')}</div></div></div>
     <div class="card"><div class="card-h"><h2>Payment reminders</h2></div><div class="card-b"><div class="fgrid">${f('reminderDays', 'Warn this many days before due date', 'number')}${f('notifyEmails', 'Send reminder emails to', 'text', 'Comma-separated, e.g. charbel@…, najib@…')}</div>
       <div class="hint" style="margin-top:8px">Every weekday morning a free scheduled job emails a digest from info@outin-facade.com listing invoices due within ${num(s.reminderDays)} days and all overdue invoices${CLOUD ? '' : ' (active once the app is deployed — see setup guide)'}.</div></div></div>
-    <div class="card"><div class="card-h"><h2>Data</h2></div><div class="card-b" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="backup">Download backup (JSON)</button><label class="btn">Restore from backup<input type="file" accept=".json" data-act-file="restore" style="display:none"></label>${CLOUD ? '' : '<button class="btn" data-act="load-demo">Load sample data</button><button class="btn danger" data-act="wipe">Clear all data</button>'}</div></div>`;
+    <div class="card"><div class="card-h"><h2>Data</h2></div><div class="card-b" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="backup">Download backup (JSON)</button><label class="btn">Restore from backup<input type="file" accept=".json" data-act-file="restore" style="display:none"></label><button class="btn danger" data-act="fresh">Start fresh…</button></div></div>`;
 }
 
 /* ---------- tooltip ---------- */
@@ -1321,6 +1512,8 @@ const ACT = {
   reload: () => { UI.pendingRemote = false; rerender(); },
   signout: async () => { await sb.auth.signOut(); location.reload(); },
   'quick-invoice': pickProjectForInvoice,
+  'stmt-open': el => go('statement/' + el.dataset.id),
+  'stmt-pdf': stmtPdf,
   'q-new': () => openQuote(null),
   'q-edit': el => openQuote(el.dataset.id),
   'q-rev': el => openRevision(el.dataset.id),
@@ -1383,8 +1576,7 @@ const ACT = {
   },
   'rm-logo': async () => { await put('settings', Object.assign({}, S.settings, { logo: '' })); rerender(); },
   backup: () => download(`outin-invoicing-backup-${todayISO()}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), docs: allDocs() }, null, 1), 'application/json'),
-  'load-demo': async () => { if (S.projects.length && !await ask('Replace current data with sample data?')) return; ingest(sampleDocs()); lsSet({ docs: allDocs() }); toast('Sample data loaded'); go('dashboard'); render(); },
-  wipe: async () => { if (!await ask('Delete ALL data in this browser?')) return; ingest([]); lsSet({ docs: allDocs() }); render(); }
+  fresh: openFresh
 };
 document.addEventListener('click', e => {
   const a = e.target.closest('[data-act]');
@@ -1411,6 +1603,13 @@ document.addEventListener('change', async e => {
   const k = el.dataset.change; if (!k) return;
   if (k === 'dashcur') { UI.dashCur = el.value; rerender(); }
   else if (k === 'repcur') { UI.rep.cur = el.value; rerender(); }
+  else if (k === 'stmt-client') go('statement/' + el.value);
+  else if (k === 'stmt-project') go('statement/' + route().id + (el.value ? '/' + el.value : ''));
+  else if (k === 'stmt-from') { if (el.value && el.value > (UI.stmt.to || todayISO())) { toast('The start date is after the statement date', 'err'); } else UI.stmt.from = el.value; rerender(); }
+  else if (k === 'stmt-to') { UI.stmt.to = el.value; if (UI.stmt.from && UI.stmt.from > (el.value || todayISO())) UI.stmt.from = ''; rerender(); }
+  else if (k === 'stmt-cur') { UI.stmt.cur = el.value; rerender(); }
+  else if (k === 'stmt-refs') { UI.stmt.refs = el.checked; rerender(); }
+  else if (k === 'stmt-contract') { UI.stmt.contract = el.checked; rerender(); }
   else if (k === 'invproject') { UI.invProject = el.value; rerender(); }
   else if (k === 'rep-from') { UI.rep.from = el.value; rerender(); }
   else if (k === 'rep-to') { UI.rep.to = el.value; rerender(); }
@@ -1422,36 +1621,33 @@ document.addEventListener('change', async e => {
   }
 });
 
-/* ---------- sample data (preview) ---------- */
-function sampleDocs() {
-  const t = todayISO(), d = n => addDays(t, n);
-  const c1 = { id: 'c1', name: 'Gulf Glazing Contracting Co.', contact: 'Accounts Payable', email: 'ap@example.com', address: 'PO Box 0000\nDammam, Saudi Arabia', taxId: '' };
-  const c2 = { id: 'c2', name: 'Northshore Curtain Wall Ltd.', contact: 'Project Accountant', email: 'payables@example.ca', address: '100 Sample Street\nHalifax, NS  B3H 0A0\nCanada' };
-  const p1 = { id: 'p1', code: 'OUT-24-017', name: 'Coastal Tower — Unitized Curtain Wall', clientId: 'c1', currency: 'SAR', taxRate: 15, taxLabel: 'VAT', contractValue: 480000, location: 'Al Khobar, KSA', status: 'active', poRef: 'SC-2291',
-    tasks: [{ id: 't1', name: 'Structural calculations', pct: 15, group: 'base' }, { id: 't2', name: 'Shop drawings – submission', pct: 20, group: 'base' }, { id: 't3', name: 'Shop drawings – approval', pct: 10, group: 'base' }, { id: 't4', name: 'Material take-off (MTO) release', pct: 5, group: 'base' }, { id: 't5', name: 'Fabrication drawings', pct: 30, group: 'base' }, { id: 't6', name: 'Installation drawings', pct: 15, group: 'base' }, { id: 't7', name: 'As-built drawings', pct: 5, group: 'base' }, { id: 't8', name: 'Podium canopy redesign', pct: 100, group: 'co1' }],
-    changeOrders: [{ id: 'co1', number: '01', title: 'Podium canopy redesign', value: 36000, date: d(-20), ref: 'VO-07' }] };
-  const p2 = { id: 'p2', code: 'OUT-25-004', name: 'Harbourfront Library — Rainscreen Substructure', clientId: 'c2', currency: 'CAD', taxRate: 15, taxLabel: 'HST', contractValue: 62000, location: 'Halifax, NS', status: 'active',
-    tasks: [{ id: 'u1', name: 'Structural calculations', pct: 25, group: 'base' }, { id: 'u2', name: 'Shop drawings – submission', pct: 30, group: 'base' }, { id: 'u3', name: 'Shop drawings – approval', pct: 15, group: 'base' }, { id: 'u4', name: 'BIM modelling', pct: 20, group: 'base' }, { id: 'u5', name: 'Site visits / inspections', pct: 10, group: 'base' }], changeOrders: [] };
-  const c3 = { id: 'c3', name: 'Lagune Immobilier SA', contact: 'Direction Financière', email: 'compta@example.ci', address: 'Boulevard Sample, Plateau\nAbidjan, Côte d\'Ivoire' };
-  const p3 = { id: 'p3', code: 'OUT-26-009', name: 'Plateau Office Tower — Façade Renovation', clientId: 'c3', currency: 'XOF', taxRate: 0, taxLabel: 'TVA', contractValue: 45000000, location: 'Abidjan, CI', status: 'active',
-    tasks: [{ id: 'v1', name: 'Façade condition survey', pct: 20, group: 'base' }, { id: 'v2', name: 'Design development', pct: 30, group: 'base' }, { id: 'v3', name: 'Site visits / inspections', pct: 40, group: 'base' }, { id: 'v4', name: 'Final handover', pct: 10, group: 'base' }], changeOrders: [] };
-  const L = (p, tid, pct, prev = 0, desc) => { const t = p.tasks.find(x => x.id === tid); const v = taskValue(p, t); return { id: uid(), taskId: tid, group: t.group, description: desc || t.name, itemValue: v, pct, prevPct: prev, amount: r2(v * pct / 100) }; };
-  const i1 = { id: 'i1', number: 'OUT-2026-001', projectId: 'p1', clientId: 'c1', currency: 'SAR', taxRate: 15, taxLabel: 'VAT', issueDate: d(-120), sentDate: d(-119), termsDays: 30, dueDate: d(-89), status: 'sent', lines: [L(p1, 't1', 100)], payments: [{ date: d(-75), amount: 82800, note: 'TT ref 5512' }], notes: DEFAULT_SETTINGS.defaultNotes };
-  const i2 = { id: 'i2', number: 'OUT-2026-002', projectId: 'p1', clientId: 'c1', currency: 'SAR', taxRate: 15, taxLabel: 'VAT', issueDate: d(-60), sentDate: d(-60), termsDays: 30, dueDate: d(-30), status: 'sent', lines: [L(p1, 't2', 100), L(p1, 't3', 100)], payments: [], notes: DEFAULT_SETTINGS.defaultNotes };
-  const i3 = { id: 'i3', number: 'OUT-2026-003', projectId: 'p1', clientId: 'c1', currency: 'SAR', taxRate: 15, taxLabel: 'VAT', issueDate: d(-27), sentDate: d(-27), termsDays: 30, dueDate: d(3), periodFrom: d(-57), periodTo: d(-27), status: 'sent', lines: [L(p1, 't4', 100), L(p1, 't5', 20, 0, 'Fabrication drawings — progress, levels 1–8')], payments: [], notes: DEFAULT_SETTINGS.defaultNotes };
-  const i4 = { id: 'i4', number: 'OUT-2026-004', projectId: 'p2', clientId: 'c2', currency: 'CAD', taxRate: 15, taxLabel: 'HST', issueDate: d(-50), sentDate: d(-49), termsDays: 30, dueDate: d(-19), status: 'sent', lines: [L(p2, 'u1', 100)], payments: [{ date: d(-12), amount: 17825, note: 'EFT' }], notes: DEFAULT_SETTINGS.defaultNotes };
-  const i5 = { id: 'i5', number: 'OUT-2026-005', projectId: 'p2', clientId: 'c2', currency: 'CAD', taxRate: 15, taxLabel: 'HST', issueDate: d(-12), sentDate: d(-11), termsDays: 30, dueDate: d(19), status: 'sent', lines: [L(p2, 'u2', 100), L(p2, 'u4', 50, 0, 'BIM modelling — LOD 300 model, 50% progress')], payments: [], notes: DEFAULT_SETTINGS.defaultNotes };
-  const i6 = { id: 'i6', number: 'OUT-2026-006', projectId: 'p3', clientId: 'c3', currency: 'XOF', taxRate: 0, taxLabel: 'TVA', issueDate: d(-8), sentDate: d(-8), termsDays: 30, dueDate: d(22), status: 'sent', lines: [L(p3, 'v1', 100), L(p3, 'v3', 25, 0, 'Site supervision — month 1')], payments: [], notes: DEFAULT_SETTINGS.defaultNotes };
-  const Q = (id, number, cid, pname, loc, cur, status, revs, extra = {}) => ({ id, number, clientId: cid, projectName: pname, location: loc, currency: cur, status, createdAt: revs[0][1] + 'T10:00:00Z', revisions: revs.map(([rev, date, amount, kind, note]) => ({ id: uid(), rev, date, amount, kind, files: [], note, emailText: kind === 'email' ? 'Dear Sir,\n\nFurther to our call, our fee for the façade engineering scope (calculations, shop drawings, fabrication and installation drawings) is ' + money(amount, cur) + ' excl. VAT. Formal quotation to follow.\n\nBest regards,\nOUTIN' : '' })), log: [], ...extra });
-  const q1 = Q('q1', 'Q-2026-031', 'c1', 'Coastal Tower — Unitized Curtain Wall', 'Al Khobar, KSA', 'SAR', 'awarded', [['00', d(-170), 520000, 'quotation'], ['01', d(-150), 480000, 'quotation', 'Revised after scope review']], { projectId: 'p1' });
-  const q2 = Q('q2', 'Q-2026-038', 'c2', 'Harbourfront Library — Rainscreen Substructure', 'Halifax, NS', 'CAD', 'awarded', [['00', d(-95), 62000, 'quotation']], { projectId: 'p2' });
-  const q3 = Q('q3', 'Q-2026-044', 'c3', 'Plateau Office Tower — Façade Renovation', 'Abidjan, CI', 'XOF', 'awarded', [['00', d(-60), 48000000, 'email'], ['01', d(-45), 45000000, 'quotation', 'Formal quotation following email offer']], { projectId: 'p3' });
-  const q4 = Q('q4', 'Q-2026-047', 'c1', 'Riverside Mall Extension — Skylights', 'Riyadh, KSA', 'SAR', 'review', [['00', d(-20), 210000, 'quotation']], { followUpDate: d(-2) });
-  const q5 = Q('q5', 'Q-2026-049', 'c2', 'Dartmouth Medical Building — Curtain Wall', 'Dartmouth, NS', 'CAD', 'review', [['00', d(-9), 38500, 'email']], { followUpDate: d(5) });
-  const q6 = Q('q6', 'Q-2026-041', 'c1', 'Hotel Tower B — Stick System', 'Jeddah, KSA', 'SAR', 'not_awarded', [['00', d(-110), 295000, 'quotation']]);
-  const q7 = Q('q7', 'Q-2026-045', 'c3', 'Cocody Residences — Cladding', 'Abidjan, CI', 'XOF', 'hold', [['00', d(-40), 18000000, 'quotation']]);
-  const settings = Object.assign({}, DEFAULT_SETTINGS, { id: 'settings', nextNumber: 7, quoteNext: 50, quoteFormat: 'Q-{YYYY}-{###}', baseCurrency: 'SAR', companyAddress: 'Beirut · Montreal · London · Limassol' });
-  return [c1, c2, c3].map(x => ({ id: x.id, kind: 'client', data: x })).concat([p1, p2, p3].map(x => ({ id: x.id, kind: 'project', data: x })), [i1, i2, i3, i4, i5, i6].map(x => ({ id: x.id, kind: 'invoice', data: x })), [q1, q2, q3, q4, q5, q6, q7].map(x => ({ id: x.id, kind: 'quote', data: x })), [{ id: 'settings', kind: 'settings', data: settings }]);
+/* ---------- blank start (preview only) ---------- */
+const WORK_KINDS = ['client', 'project', 'invoice', 'quote'];
+const blankSettings = () => Object.assign({}, DEFAULT_SETTINGS, { id: 'settings', companyAddress: 'Beirut · Montreal · London · Limassol' });
+/* Runs once per browser, never on the shared database: clears what the preview held before the January 2027 launch and keeps the settings.
+   A copy of what was cleared stays in this browser under CLEARED_KEY. */
+const CLEAN_KEY = 'outin_clean_2027', CLEARED_KEY = 'outin_cleared_before_2027';
+function cleanOnce(docs) {
+  let done = null; try { done = localStorage.getItem(CLEAN_KEY); } catch (e) { }
+  if (done) return docs;
+  try { if (docs) localStorage.setItem(CLEARED_KEY, JSON.stringify({ docs })); localStorage.setItem(CLEAN_KEY, todayISO()); } catch (e) { return docs; }
+  if (!docs) return docs;
+  const st = (docs.find(d => d.kind === 'settings') || {}).data;
+  // settings never saved by a person are the old sample ones
+  return [{ id: 'settings', kind: 'settings', data: st && st.updatedAt ? Object.assign({}, st, { nextNumber: 1, quoteNext: 1 }) : blankSettings() }];
+}
+function openFresh() {
+  const n = S.clients.length + S.projects.length + S.invoices.length + S.quotes.length;
+  if (!n) return toast('Already empty — nothing to remove');
+  modal('Start fresh', `<p style="margin-top:0">This permanently removes <b>${S.clients.length} clients, ${S.projects.length} projects, ${S.invoices.length} invoices and ${S.quotes.length} quotations</b>, with their uploaded files${CLOUD ? ', for everyone who uses this platform' : ''}.</p><p>Kept: the invoice and statement templates, company details, logo, bank details and all settings.</p><p class="muted">${EMBEDDED && !CLOUD ? '' : 'A backup file is downloaded first. It does not include uploaded files.'}</p><div class="fgrid">${fi('next', 'Next invoice running number', 1, 'number', 'min="1"')}${fi('nextq', 'Next quotation running number', 1, 'number', 'min="1"')}${fi('word', 'Type DELETE to confirm', '', 'text', 'autocomplete="off"')}</div>`, 'Remove everything', async v => {
+    if (v.word.trim() !== 'DELETE') { toast('Type DELETE in capitals to confirm', 'err'); return false; }
+    if (!(EMBEDDED && !CLOUD)) ACT.backup();
+    const files = [...S.quotes.flatMap(q => (q.revisions || []).flatMap(r => r.files || [])), ...S.projects.flatMap(p => p.documents || [])].map(f => f.path).filter(Boolean);
+    if (CLOUD) { const { error } = await sb.from('docs').delete().in('kind', WORK_KINDS); if (error) { toast('Nothing was removed: ' + error.message, 'err'); return false; } }
+    S.clients = []; S.projects = []; S.invoices = []; S.quotes = [];
+    await put('settings', Object.assign({}, S.settings, { nextNumber: Math.max(1, num(v.next)), quoteNext: Math.max(1, num(v.nextq)) }));
+    await FILES.remove(files); toast('Done — the platform is empty and ready');
+  });
 }
 
 /* ---------- boot ---------- */
@@ -1466,7 +1662,7 @@ async function start() {
   $('#root').innerHTML = '<div class="empty" style="padding-top:20vh">Loading…</div>';
   try {
     let docs = await DB.loadAll();
-    if (!CLOUD && !docs) { docs = sampleDocs(); ingest(docs); lsSet({ docs: allDocs() }); } else ingest(docs);
+    if (!CLOUD) { docs = cleanOnce(docs) || [{ id: 'settings', kind: 'settings', data: blankSettings() }]; ingest(docs); lsSet({ docs: allDocs() }); } else ingest(docs);
     if (CLOUD && !docs.some(d => d.kind === 'settings')) await DB.save('settings', S.settings);
   } catch (e) { $('#root').innerHTML = `<div class="empty bad">Could not load data: ${esc(e.message)}</div>`; return; }
   render();
