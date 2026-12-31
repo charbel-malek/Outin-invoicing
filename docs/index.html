@@ -265,6 +265,7 @@ tfoot td{font-weight:650;background:#fafbfc;border-top:1px solid var(--line)}
    Cloud mode: config.js sets window.OUTIN_CONFIG = {SUPABASE_URL, SUPABASE_ANON_KEY}
    Demo mode (no config): data kept in this browser only.
    ========================================================= */
+const APP_VERSION = '2027.1';
 const CFG = window.OUTIN_CONFIG || {};
 const CLOUD = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
 let sb = null;
@@ -478,7 +479,7 @@ function shell(content) {
   const nav = NAV.map(([k, l, i]) => `<a href="#/${k}" class="${top === k ? 'on' : ''}${k === 'statement' ? ' only-d' : ''}">${IC[i]}<span>${l}</span></a>`).join('');
   const banner = CLOUD ? (UI.pendingRemote ? `<div class="banner noprint">A teammate updated data. <a href="#" data-act="reload">Refresh view</a></div>` : '') :
     `<div class="banner noprint"><b>Preview mode.</b> Data is stored in this browser only. Connect the free database (see setup guide) to share with Najib and the accountant.</div>`;
-  return `<div class="app"><aside class="side"><div class="brand"><b>OUTIN</b><span>Invoicing &amp; Contract Billing</span></div><nav class="nav">${nav}</nav><div class="side-foot">${CLOUD ? 'Signed in · <a href="#" data-act="signout" style="color:#cfdbe8">Sign out</a>' : 'Preview mode'}</div></aside>
+  return `<div class="app"><aside class="side"><div class="brand"><b>OUTIN</b><span>Invoicing &amp; Contract Billing</span></div><nav class="nav">${nav}</nav><div class="side-foot">${CLOUD ? 'Signed in · <a href="#" data-act="signout" style="color:#cfdbe8">Sign out</a>' : 'Preview mode'}<div>Version ${APP_VERSION}</div></div></aside>
   <main class="main"><div class="print-head"><div>${S.settings.logo ? `<img src="${S.settings.logo}" alt="">` : ''}<b>${esc(S.settings.companyName)}</b></div><div class="small muted">Generated ${fmtDate(todayISO())} · ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</div></div>${banner}${content}</main><nav class="mobnav">${nav}</nav></div>`;
 }
 function render() {
@@ -1025,7 +1026,7 @@ function viewSettings() {
   const s = S.settings; const f = (k, l, type = 'text', hint = '') => `<div class="f"><label>${l}</label><input type="${type}" value="${esc(s[k])}" data-set="${k}">${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
   const ta = (k, l, hint = '') => `<div class="f full"><label>${l}</label><textarea data-set="${k}">${esc(s[k])}</textarea>${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
   const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  return ph('Settings', 'Company details appear on every invoice', `<button class="btn pri" data-act="save-settings">Save settings</button>`) +
+  return ph('Settings', `Company details appear on every invoice · Version ${APP_VERSION}`, `<button class="btn pri" data-act="save-settings">Save settings</button>`) +
     `<div class="card"><div class="card-h"><h2>Company</h2></div><div class="card-b"><div class="fgrid">${f('companyName', 'Company name')}${f('companyTaxId', 'Tax / registration number')}${ta('companyAddress', 'Address')}${f('companyEmail', 'Email')}${f('companyPhone', 'Phone')}${f('companyWeb', 'Website')}
       <div class="f"><label>Logo (PNG/JPG, small)</label><input type="file" accept="image/*" data-act-file="logo">${s.logo ? `<div style="margin-top:6px"><img src="${s.logo}" style="max-height:44px"> <button class="btn sm ghost danger" data-act="rm-logo">Remove</button></div>` : ''}</div>
       ${ta('bankDetails', 'Bank / payment details', 'Printed at the bottom of every invoice')}</div></div></div>
@@ -1630,11 +1631,13 @@ const CLEAN_KEY = 'outin_clean_2027', CLEARED_KEY = 'outin_cleared_before_2027';
 function cleanOnce(docs) {
   let done = null; try { done = localStorage.getItem(CLEAN_KEY); } catch (e) { }
   if (done) return docs;
-  try { if (docs) localStorage.setItem(CLEARED_KEY, JSON.stringify({ docs })); localStorage.setItem(CLEAN_KEY, todayISO()); } catch (e) { return docs; }
-  if (!docs) return docs;
-  const st = (docs.find(d => d.kind === 'settings') || {}).data;
+  const st = docs && (docs.find(d => d.kind === 'settings') || {}).data;
   // settings never saved by a person are the old sample ones
-  return [{ id: 'settings', kind: 'settings', data: st && st.updatedAt ? Object.assign({}, st, { nextNumber: 1, quoteNext: 1 }) : blankSettings() }];
+  const out = docs ? [{ id: 'settings', kind: 'settings', data: st && st.updatedAt ? Object.assign({}, st, { nextNumber: 1, quoteNext: 1 }) : blankSettings() }] : null;
+  if (out) lsSet({ docs: out }); // first, so a nearly full browser storage has room for the two lines below
+  try { localStorage.setItem(CLEAN_KEY, todayISO()); } catch (e) { }
+  try { if (docs) localStorage.setItem(CLEARED_KEY, JSON.stringify({ docs })); } catch (e) { }
+  return out;
 }
 function openFresh() {
   const n = S.clients.length + S.projects.length + S.invoices.length + S.quotes.length;
