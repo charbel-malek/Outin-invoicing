@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>OUTIN Invoicing</title>
-<meta name="claude:search" content="Invoicing and contract billing app for a façade engineering consultancy, similar to Zoho Invoice. Track lump-sum projects broken into percentage milestones and change orders, generate progress invoices, mark them sent and paid, write quotations from a client request with a cover page, revisions and approval into a project, follow up with clients, issue a formal statement of account per client or per project as a PDF, and see receivables, overdue invoices and average days to get paid on a dashboard.">
+<meta name="claude:search" content="Invoicing and contract billing app for a façade engineering consultancy, similar to Zoho Invoice. Track lump-sum projects broken into percentage milestones and change orders, generate progress invoices, mark them sent and paid, bill progress on projects already under way with a printed breakdown, write quotations from a client request with a cover page, revisions and approval into a project, follow up with clients, issue a formal statement of account per client or per project as a PDF, and see receivables, overdue invoices and average days to get paid on a dashboard.">
 <meta name="theme-color" content="#0d2b45">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -179,6 +179,10 @@ tfoot td{font-weight:650;background:#fafbfc;border-top:1px solid var(--line)}
 .et td,.et th{padding:4px;border-bottom:none;vertical-align:top}.et{margin-bottom:6px}.rb{white-space:nowrap;width:1%}.rb .btn{padding:5px 6px}
 .warnbox ul,.chkai ul{margin:4px 0 0;padding-left:18px}.chkai{background:var(--accent-soft);border-radius:7px;padding:8px 10px;font-size:12.5px;margin-top:8px}
 .lnk{color:var(--accent);cursor:pointer;font-weight:600}
+.sched{min-height:0;margin-top:18px}.sched.wide{max-width:297mm;padding:10mm}
+.set td,.set th{padding:8px 7px;font-size:13px}.set th{font-size:10.5px;white-space:normal}.sched h3{margin:0;color:var(--navy);font-size:17px}.sched .sec{margin:18px 0 5px}.sleg{display:flex;gap:18px;flex-wrap:wrap;margin:10px 0 6px;font-size:11px}.sleg i{display:inline-block;width:12px;height:9px;margin-right:5px}
+.sct{border-collapse:collapse;width:100%;font-size:11.5px}.sct td,.sct th{border:1px solid #cfd8e2;padding:5px 7px;text-transform:none;letter-spacing:0}.sct th{background:var(--navy);color:#fff;font-size:10.5px;white-space:normal!important}
+.sct.sm{font-size:9.3px}.sct.sm td,.sct.sm th{padding:2px 4px}.sct.sm th{font-size:8.8px}.sct.nar{max-width:560px}.snote{margin-top:12px;color:#6b7a8c;font-size:11px}
 .mobnav{display:none}
 .tip{position:fixed;z-index:70;background:#0d2b45;color:#fff;padding:7px 10px;border-radius:7px;font-size:12.5px;pointer-events:none;box-shadow:0 6px 18px rgba(0,0,0,.2);white-space:pre-line;max-width:260px}
 .chart{display:flex;align-items:flex-end;gap:10px;height:220px;padding:8px 4px 0;border-bottom:1px solid #c2c2c2;position:relative;overflow-x:auto}
@@ -242,6 +246,7 @@ tfoot td{font-weight:650;background:#fafbfc;border-top:1px solid var(--line)}
   .invdoc .foot{margin-top:16px}
   .invdoc .thanks{margin-top:18px}
   .invdoc .summary,.invdoc table.items tr,.invdoc .totals{break-inside:avoid}
+  @page wide{size:A4 landscape;margin:9mm}.sched{break-before:page;margin-top:0}.sched.wide{page:wide;padding:0}.sched td,.sched th,.sleg i{-webkit-print-color-adjust:exact;print-color-adjust:exact}.sched .tw{overflow:visible}.sched tr{break-inside:avoid}
   .stmt .top{flex-direction:row}.stmt .ttl{text-align:right}.stmt .meta{margin-left:auto}
   .stmt table.items th,.stmt table.items td{padding:5px 4px;font-size:10px}.stmt table.items th{font-size:9px;letter-spacing:0}.stmt .age,.stmt .sums{break-inside:avoid}
   .stmt .sums tr{display:table-row}.stmt .tw{overflow:visible}
@@ -279,7 +284,7 @@ tfoot td{font-weight:650;background:#fafbfc;border-top:1px solid var(--line)}
    Cloud mode: config.js sets window.OUTIN_CONFIG = {SUPABASE_URL, SUPABASE_ANON_KEY}
    Demo mode (no config): data kept in this browser only.
    ========================================================= */
-const APP_VERSION = '2027.2';
+const APP_VERSION = '2027.3';
 const CFG = window.OUTIN_CONFIG || {};
 const CLOUD = !!(CFG.SUPABASE_URL && CFG.SUPABASE_ANON_KEY);
 let sb = null;
@@ -405,15 +410,19 @@ const getProject = id => S.projects.find(p => p.id === id);
 const getInvoice = id => S.invoices.find(i => i.id === id);
 const coById = (p, id) => (p.changeOrders || []).find(c => c.id === id);
 function groupBase(p, g) { return !g || g === 'base' ? num(p.contractValue) : num((coById(p, g) || {}).value); }
-function taskValue(p, t) { return r2(groupBase(p, t.group) * num(t.pct) / 100); }
+function taskValue(p, t) { if (t.amount != null) return r2(num(t.amount)); return r2(groupBase(p, t.group) * num(t.pct) / 100); }
 function projectTotal(p) { return r2(num(p.contractValue) + sum(p.changeOrders || [], c => c.value)); }
 const projInvoices = pid => S.invoices.filter(i => i.projectId === pid);
+function taskInvoicedAmt(pid, tid, excludeId) { let s = num((pTask(getProject(pid), tid) || {}).openAmt); for (const inv of projInvoices(pid)) if (inv.status !== 'void' && inv.id !== excludeId) for (const l of inv.lines || []) if (l.taskId === tid) s += num(l.amount); return r2(s); }
 function taskInvoicedPct(pid, tid, excludeId) {
-  let s = 0;
+  const p = getProject(pid), t = pTask(p, tid) || {}, val = p ? taskValue(p, t) : 0;
+  if (t.amount != null) return val ? r4(taskInvoicedAmt(pid, tid, excludeId) / val * 100) : 0;
+  let s = val ? num(t.openAmt) / val * 100 : 0;
   for (const inv of projInvoices(pid)) if (inv.status !== 'void' && inv.id !== excludeId) for (const l of inv.lines || []) if (l.taskId === tid) s += num(l.pct);
   return r2(s);
 }
-function taskInvoicedAmt(pid, tid) { let s = 0; for (const inv of projInvoices(pid)) if (inv.status !== 'void') for (const l of inv.lines || []) if (l.taskId === tid) s += num(l.amount); return r2(s); }
+/* the last part of an item takes whatever is left, so rounding never leaves cents behind */
+function billAmt(p, t, pc, excludeId) { const val = taskValue(p, t); return num(t.openAmt) && num(pc) > 0 && Math.abs(num(pc) - r2(100 - taskInvoicedPct(p.id, t.id, excludeId))) < 0.005 ? r2(val - taskInvoicedAmt(p.id, t.id, excludeId)) : r2(val * num(pc) / 100); }
 const invSubtotal = inv => r2(sum(inv.lines || [], l => l.amount));
 const invContractAmt = inv => r2(sum((inv.lines || []).filter(l => l.taskId), l => l.amount));
 const invTax = inv => r2(invSubtotal(inv) * num(inv.taxRate) / 100);
@@ -447,12 +456,12 @@ function dueText(inv) {
 function projectStats(p) {
   const invs = projInvoices(p.id).filter(i => i.status !== 'void');
   const total = projectTotal(p);
-  const issued = r2(sum(invs.filter(isIssued), invContractAmt));
+  const before = openingOf(p), issued = r2(before + sum(invs.filter(isIssued), invContractAmt));
   const drafts = r2(sum(invs.filter(i => i.status === 'draft'), invContractAmt));
   const committed = r2(issued + drafts);
   const received = r2(sum(invs.filter(isIssued), invPaid));
   const outstanding = r2(sum(invs.filter(isOpen), invBalance));
-  return { total, issued, drafts, left: r2(total - committed), pct: total ? issued / total * 100 : 0, received, outstanding, count: invs.length };
+  return { total, issued, drafts, left: r2(total - committed), pct: total ? issued / total * 100 : 0, received, outstanding, before, count: invs.length };
 }
 function usedCurrencies() {
   const s = new Set(); S.projects.forEach(p => s.add(p.currency)); S.invoices.forEach(i => s.add(i.currency));
@@ -605,26 +614,16 @@ function viewInvoices() {
 
 function invoiceDoc(inv) {
   const s = S.settings, c = getClient(inv.clientId) || {}, p = getProject(inv.projectId) || {};
-  const cur = inv.currency;
+  const cur = inv.currency, front = inv.sched ? schedFront(inv) : null, bank = coLines().bank;
   const groups = {}; const order = [];
   (inv.lines || []).forEach(l => { const g = l.taskId ? (l.group || 'base') : 'extra'; if (!groups[g]) { groups[g] = []; order.push(g); } groups[g].push(l); });
   const gName = g => g === 'base' ? 'Original contract scope' : g === 'extra' ? 'Additional items' : (() => { const co = coById(p, g); return co ? `Change order ${co.number || ''} — ${co.title || ''}` : 'Change order'; })();
   const multi = order.length > 1 || order[0] !== 'base';
   let n = 0;
-  const rows = order.map(g => (multi ? `<tr class="grp"><td colspan="5">${esc(gName(g))}</td></tr>` : '') + groups[g].map(l => `<tr><td>${++n}</td><td>${esc(l.description)}${l.taskId && num(l.prevPct) ? `<div style="color:#6b7a8c;font-size:11px">Previously invoiced ${pctf(l.prevPct)} · ${pctf(num(l.prevPct) + num(l.pct))} of item invoiced to date</div>` : ''}</td><td class="num">${l.taskId ? plain(l.itemValue) : ''}</td><td class="num">${l.taskId ? pctf(l.pct) : ''}</td><td class="num">${plain(l.amount)}</td></tr>`).join('')).join('');
+  const rows = front ? front.rows.map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r[0])}${i ? '' : '<div style="color:#6b7a8c;font-size:11px">Breakdown as per attached schedule</div>'}</td><td class="num">${r[1] == null ? '' : plain(r[1])}</td><td class="num">${r[2] == null ? '' : pctf(r[2])}</td><td class="num">${plain(r[3])}</td></tr>`).join('') : order.map(g => (multi ? `<tr class="grp"><td colspan="5">${esc(gName(g))}</td></tr>` : '') + groups[g].map(l => `<tr><td>${++n}</td><td>${esc(l.description)}${l.taskId && num(l.prevPct) ? `<div style="color:#6b7a8c;font-size:11px">Previously invoiced ${pctf(l.prevPct)} · ${pctf(num(l.prevPct) + num(l.pct))} of item invoiced to date</div>` : ''}</td><td class="num">${l.taskId ? plain(l.itemValue) : ''}</td><td class="num">${l.taskId ? pctf(l.pct) : ''}</td><td class="num">${plain(l.amount)}</td></tr>`).join('')).join('');
   // contract summary
-  let summary = '';
-  if (s.showContractSummary && p.id && (inv.lines || []).some(l => l.taskId)) {
-    const others = projInvoices(p.id).filter(o => o.id !== inv.id && o.status !== 'void' && o.status !== 'draft' && ((o.issueDate || '') < (inv.issueDate || '') || ((o.issueDate || '') === (inv.issueDate || '') && (o.number || '') < (inv.number || ''))));
-    const prev = sum(others, invContractAmt), cos = sum(p.changeOrders || [], c => c.value), total = projectTotal(p), thisA = invContractAmt(inv);
-    summary = `<div class="summary"><div class="lbl">Contract summary (excl. tax)</div><table>
-      <tr><td>Original contract value</td><td class="num">${money(p.contractValue, cur)}</td></tr>
-      ${(p.changeOrders || []).length ? `<tr><td>Approved change orders (${p.changeOrders.length})</td><td class="num">${money(cos, cur)}</td></tr><tr><td><b>Revised contract value</b></td><td class="num"><b>${money(total, cur)}</b></td></tr>` : ''}
-      <tr><td>Previously invoiced</td><td class="num">${money(prev, cur)}</td></tr>
-      <tr><td>This invoice</td><td class="num">${money(thisA, cur)}</td></tr>
-      <tr><td>Invoiced to date</td><td class="num">${money(prev + thisA, cur)} (${total ? ((prev + thisA) / total * 100).toFixed(1) : 0}%)</td></tr>
-      <tr><td><b>Balance remaining on contract</b></td><td class="num"><b>${money(total - prev - thisA, cur)}</b></td></tr></table></div>`;
-  }
+  const cs = front ? (s.showContractSummary ? front.sum : null) : contractSummaryRows(inv, p);
+  const summary = cs ? `<div class="summary"><div class="lbl">Contract summary (excl. tax)</div><table>${cs.map(([a, b, x]) => `<tr><td>${x ? `<b>${a}</b>` : a}</td><td class="num">${x ? `<b>${b}</b>` : b}</td></tr>`).join('')}</table></div>` : '';
   const st = invState(inv);
   const period = inv.periodFrom || inv.periodTo ? `<tr><td>Period</td><td>${fmtDate(inv.periodFrom)} – ${fmtDate(inv.periodTo)}</td></tr>` : '';
   return `<div class="invdoc">
@@ -634,9 +633,9 @@ function invoiceDoc(inv) {
       <div><div class="lbl">Project</div><b>${esc(p.name || '')}</b>${p.code ? `<div>Ref: ${esc(p.code)}</div>` : ''}${p.location ? `<div>${esc(p.location)}</div>` : ''}${inv.poRef || p.poRef ? `<div>Client PO / contract ref.: ${esc(inv.poRef || p.poRef)}</div>` : ''}</div></div>
     <table class="items"><thead><tr><th style="width:28px">#</th><th>Description</th><th class="num">Item value (${cur})</th><th class="num">% invoiced</th><th class="num">Amount (${cur})</th></tr></thead><tbody>${rows}</tbody></table>
     <table class="totals"><tr><td>Subtotal</td><td class="num">${money(invSubtotal(inv), cur)}</td></tr>${num(inv.taxRate) ? `<tr><td>${esc(inv.taxLabel || 'Tax')} (${pctf(inv.taxRate)})</td><td class="num">${money(invTax(inv), cur)}</td></tr>` : ''}<tr class="grand"><td>Total due</td><td class="num">${money(invTotal(inv), cur)}</td></tr>${invPaid(inv) ? `<tr><td>Paid</td><td class="num">−${money(invPaid(inv), cur)}</td></tr><tr><td><b>Balance</b></td><td class="num"><b>${money(invBalance(inv), cur)}</b></td></tr>` : ''}</table>
-    ${summary}
-    <div class="foot"><div><div class="lbl">Payment details</div><div class="pre">${esc(s.bankDetails)}</div></div><div><div class="lbl">Notes</div><div class="pre">${esc(inv.notes || '')}</div></div></div>
-    <div class="thanks">Thank you for your business — ${esc(s.companyName)}</div></div>`;
+    ${front ? `<div style="text-align:right;margin-top:8px"><b>Total in words:</b> ${esc(inWords(invTotal(inv), cur))}</div>` : ''}${summary}
+    <div class="foot">${bank ? `<div><div class="lbl">Payment details</div><div class="pre">${esc(bank)}</div></div>` : ''}<div><div class="lbl">Notes</div><div class="pre">${esc(inv.notes || '')}</div></div></div>
+    <div class="thanks">Thank you for your business — ${esc(s.companyName)}</div></div>${inv.sched ? schedHtml(inv) : ''}`;
 }
 /* the same template every invoice uses, shown with blank placeholders; nothing is saved */
 function viewTemplate() {
@@ -650,7 +649,7 @@ function viewTemplate() {
 function viewInvoice(id) {
   const inv = getInvoice(id); if (!inv) return ph('Invoice not found', '', '<a class="btn" href="#/invoices">Back</a>');
   const st = invState(inv), p = getProject(inv.projectId), c = getClient(inv.clientId);
-  let acts = `<button class="btn" data-act="print">Print / PDF</button><button class="btn" data-act="dup" data-id="${id}">Duplicate</button>`;
+  let acts = `<button class="btn" data-act="inv-pdf" data-id="${id}">Download PDF</button>${inv.sched ? '' : '<button class="btn" data-act="print">Print</button>'}<button class="btn" data-act="dup" data-id="${id}">Duplicate</button>`;
   if (inv.status === 'draft') acts += `<button class="btn" data-act="edit-invoice" data-id="${id}">Edit</button><button class="btn danger" data-act="delete-invoice" data-id="${id}">Delete</button><button class="btn pri" data-act="send" data-id="${id}">Mark as sent</button>`;
   else if (inv.status === 'sent') { acts += `<button class="btn" data-act="edit-sent" data-id="${id}">Edit dates</button><button class="btn danger" data-act="void" data-id="${id}">Void</button>`; if (st !== 'paid') acts += `<button class="btn ok" data-act="pay" data-id="${id}">Record payment</button>`; }
   else if (inv.status === 'void') acts += `<button class="btn" data-act="unvoid" data-id="${id}">Restore</button>`;
@@ -664,7 +663,7 @@ function viewInvoice(id) {
     <div><div class="small muted">Due</div>${fmtDate(inv.dueDate)} ${isOpen(inv) || st === 'paid' ? '<br>' + dueText(inv) : ''}</div>
     <div><div class="small muted">Balance</div><b class="${st === 'overdue' ? 'bad' : ''}">${money(invBalance(inv), inv.currency)}</b></div></div>
     ${pays ? `<div class="tw" style="border-top:1px solid var(--line)"><table><thead><tr><th>Payment date</th><th class="num">Amount</th><th>Reference</th><th></th></tr></thead><tbody>${pays}</tbody></table></div>` : ''}</div>`;
-  return ph(`Invoice ${esc(inv.number)}`, `<a href="#/invoices">← All invoices</a>`, acts) + timeline + `<div class="doc-wrap">${invoiceDoc(inv)}</div>`;
+  return ph(`Invoice ${esc(inv.number)}`, `<a href="#/invoices">← All invoices</a>`, acts) + (coLines().bank && coLines().addr ? '' : `<div class="warnbox noprint" style="margin-bottom:14px">Missing on this invoice: ${[!coLines().addr && 'company address', !coLines().bank && 'bank details'].filter(Boolean).join(' and ')}. <a href="#/settings">Open Settings</a></div>`) + timeline + `<div class="doc-wrap">${invoiceDoc(inv)}</div>`;
 }
 
 /* ---------- INVOICE EDITOR ---------- */
@@ -673,7 +672,7 @@ function newEditor(pid) {
   return { id: null, number, projectId: pid, clientId: p.clientId, currency: p.currency, taxRate: num(p.taxRate), taxLabel: p.taxLabel || 'Tax', issueDate: todayISO(), periodFrom: '', periodTo: '', termsDays: num(S.settings.defaultTermsDays), poRef: p.poRef || '', notes: S.settings.defaultNotes, pcts: {}, descs: {}, extras: [] };
 }
 function editorFromInvoice(inv) {
-  const e = Object.assign({}, inv, { pcts: {}, descs: {}, extras: [] });
+  const e = Object.assign({}, inv, { pcts: {}, descs: {}, extras: [] }, inv.sched ? { title: inv.sched.title } : {});
   (inv.lines || []).forEach(l => { if (l.taskId) { e.pcts[l.taskId] = l.pct; e.descs[l.taskId] = l.description; } else e.extras.push({ id: l.id, description: l.description, amount: l.amount }); });
   return e;
 }
@@ -683,13 +682,14 @@ function viewEditor(pid, iid) {
     else { if (!getProject(pid)) return ph('Project not found', ''); UI.editor = newEditor(pid); }
   }
   const E = UI.editor, p = getProject(E.projectId);
+  if (p.sched) { if (!E.cum) schedStart(p, E); return viewSchedEditor(E, p); }
   const groups = [{ id: 'base', name: 'Original contract', base: num(p.contractValue) }, ...(p.changeOrders || []).map(c => ({ id: c.id, name: `CO ${c.number || ''} — ${c.title || ''}`, base: num(c.value) }))];
   const body = groups.map(g => {
     const tasks = (p.tasks || []).filter(t => (t.group || 'base') === g.id);
     if (!tasks.length) return '';
     return `<tr class="grp"><td colspan="5" style="background:#f3f6f9;font-weight:650">${esc(g.name)} <span class="muted small">· ${money(g.base, p.currency)}</span></td></tr>` + tasks.map(t => {
       const val = taskValue(p, t), prev = taskInvoicedPct(p.id, t.id, E.id), rem = r2(100 - prev), cur = E.pcts[t.id] ?? '';
-      const amt = r2(val * num(cur) / 100);
+      const amt = billAmt(p, t, cur, E.id);
       const done = rem <= 0.0001 && !num(cur);
       return `<tr${done ? ' style="opacity:.55"' : ''}><td><b>${esc(t.name)}</b> <span class="small muted">(${pctf(t.pct)} of ${g.id === 'base' ? 'contract' : 'CO'})</span>
         ${done ? '<div class="small okc">Fully invoiced</div>' : `<input class="inp sm" style="margin-top:5px" placeholder="Description on invoice" value="${esc(E.descs[t.id] ?? '')}" data-input="ed-desc" data-tid="${t.id}">`}</td>
@@ -723,35 +723,37 @@ function viewEditor(pid, iid) {
     <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn" data-act="ed-save" data-then="stay">Save draft</button><button class="btn pri" data-act="ed-save" data-then="send">Save &amp; mark as sent</button></div>`;
 }
 function editorLines() {
-  const E = UI.editor, p = getProject(E.projectId); const lines = [];
-  for (const t of p.tasks || []) {
+  const E = UI.editor, p = getProject(E.projectId); const lines = p.sched ? schedLines(p, E) : [];
+  for (const t of p.sched ? [] : p.tasks || []) {
     const pc = num(E.pcts[t.id]); if (pc <= 0) continue;
     const val = taskValue(p, t), prev = taskInvoicedPct(p.id, t.id, E.id);
     let d = (E.descs[t.id] || '').trim();
     if (!d) d = t.name;
-    lines.push({ id: uid(), taskId: t.id, group: t.group || 'base', description: d, itemValue: val, pct: pc, prevPct: prev, amount: r2(val * pc / 100) });
+    lines.push({ id: uid(), taskId: t.id, group: t.group || 'base', description: d, itemValue: val, pct: pc, prevPct: prev, amount: billAmt(p, t, pc, E.id) });
   }
   for (const x of E.extras) if (num(x.amount) || (x.description || '').trim()) lines.push({ id: x.id || uid(), taskId: null, description: x.description || 'Additional item', amount: r2(num(x.amount)) });
   return lines;
 }
 function updateEditorTotals() {
-  const E = UI.editor; if (!E || !$('#ed-sub')) return; const p = getProject(E.projectId);
+  const E = UI.editor; if (!E || !$('#ed-sub')) return; const p = getProject(E.projectId); if (p.sched) return updateSchedEditor(E, p);
   const lines = editorLines(); const sub = r2(sum(lines, l => l.amount)), tax = r2(sub * num(E.taxRate) / 100);
-  (p.tasks || []).forEach(t => { const el = $('#amt-' + t.id); if (el) el.textContent = plain(r2(taskValue(p, t) * num(E.pcts[t.id]) / 100)); });
+  (p.tasks || []).forEach(t => { const el = $('#amt-' + t.id); if (el) el.textContent = plain(billAmt(p, t, E.pcts[t.id], E.id)); });
   $('#ed-sub').textContent = money(sub, E.currency); $('#ed-tax').textContent = money(tax, E.currency); $('#ed-taxl').textContent = `${E.taxLabel || 'Tax'} (${pctf(E.taxRate)})`; $('#ed-tot').textContent = money(sub + tax, E.currency);
   const over = (p.tasks || []).filter(t => num(E.pcts[t.id]) > r2(100 - taskInvoicedPct(p.id, t.id, E.id)) + 0.0001);
   $('#ed-warn').innerHTML = over.length ? `<div class="warnbox" style="margin-bottom:12px">More than the remaining % entered for: ${over.map(t => esc(t.name)).join(', ')}</div>` : '';
 }
 async function saveEditor(then) {
   const E = UI.editor, p = getProject(E.projectId); const lines = editorLines();
-  if (!lines.length) return toast('Enter a % for at least one item', 'err');
+  if (!lines.length) return toast(p.sched ? 'Nothing new to invoice: raise the progress of at least one item' : 'Enter a % for at least one item', 'err');
+  if (p.sched && schedBad(p, E).length) return toast('Some items are below what was invoiced, or above their value', 'err');
   const over = (p.tasks || []).filter(t => num(E.pcts[t.id]) > r2(100 - taskInvoicedPct(p.id, t.id, E.id)) + 0.0001);
   if (over.length) return toast('Some items exceed the remaining %', 'err');
   if (!E.number.trim()) return toast('Invoice number is required', 'err');
   if (S.invoices.some(i => i.number === E.number.trim() && i.id !== E.id)) return toast('That invoice number is already used', 'err');
   const isNew = !E.id;
   const base = isNew ? { id: uid(), status: 'draft', payments: [], createdAt: new Date().toISOString() } : getInvoice(E.id);
-  const inv = Object.assign({}, base, { number: E.number.trim(), projectId: p.id, clientId: p.clientId, currency: p.currency, taxRate: num(E.taxRate), taxLabel: E.taxLabel, issueDate: E.issueDate || todayISO(), periodFrom: E.periodFrom, periodTo: E.periodTo, termsDays: num(E.termsDays), poRef: E.poRef, notes: E.notes, lines });
+  const inv = Object.assign({}, base, { number: E.number.trim(), projectId: p.id, clientId: p.clientId, currency: p.currency, taxRate: num(E.taxRate), taxLabel: E.taxLabel, issueDate: E.issueDate || todayISO(), periodFrom: E.periodFrom, periodTo: E.periodTo, termsDays: num(E.termsDays), poRef: E.poRef, notes: E.notes, lines }, p.sched ? { sched: schedSnapshot(p, E) } : {});
+  if (inv.dueDate && inv.status === 'draft') inv.dueDate = '';
   if (isNew) { const nx = nextInvoiceNumber(); if (inv.number === nx.number) await put('settings', Object.assign({}, S.settings, { nextNumber: nx.n + 1 })); }
   await put('invoice', inv); UI.editor = null; toast('Invoice saved');
   go('invoice/' + inv.id);
@@ -760,7 +762,7 @@ async function saveEditor(then) {
 
 function openDuplicate(id) {
   const inv = getInvoice(id), src = getProject(inv.projectId) || {};
-  const ps = S.projects.slice().sort((a, b) => (b.clientId === inv.clientId) - (a.clientId === inv.clientId) || (a.status === 'completed') - (b.status === 'completed') || (a.name || '').localeCompare(b.name || ''));
+  const ps = S.projects.filter(p => !p.sched).sort((a, b) => (b.clientId === inv.clientId) - (a.clientId === inv.clientId) || (a.status === 'completed') - (b.status === 'completed') || (a.name || '').localeCompare(b.name || ''));
   if (!ps.length) return toast('No projects to copy into', 'err');
   modal(`Duplicate ${esc(inv.number)}`, `<p class="muted" style="margin-top:0">Creates a new draft with the next invoice number and today's date. Notes, terms and items are copied; you review everything before saving.</p>
     ${fs('pid', 'Copy into project', ps.map(p => [p.id, `${p.name}${p.code ? ' (' + p.code + ')' : ''} — ${(getClient(p.clientId) || {}).name || ''}${p.id === inv.projectId ? '  ← same project' : ''}`]), inv.projectId)}
@@ -819,11 +821,11 @@ function viewProject(id) {
   const cos = (p.changeOrders || []).map(co => `<div class="card"><div class="card-h"><h2>Change order ${esc(co.number || '')} — ${esc(co.title || '')}</h2><div style="display:flex;gap:8px;align-items:center"><span class="small muted">${fmtDate(co.date)}${co.ref ? ' · ' + esc(co.ref) : ''}</span><b>${money(co.value, cur)}</b><button class="btn sm" data-act="edit-co" data-pid="${p.id}" data-coid="${co.id}">Edit</button></div></div>${taskTable(p, co.id)}</div>`).join('');
   const invs = projInvoices(p.id).sort((a, b) => (b.issueDate || '').localeCompare(a.issueDate || ''));
   return ph(esc(p.name), `${esc(p.code || '')}${p.code ? ' · ' : ''}${esc(c ? c.name : 'No client')} · ${cur}${p.location ? ' · ' + esc(p.location) : ''} <span class="chip c-${stCls}">${{ active: 'Active', completed: 'Completed', hold: 'On hold' }[p.status || 'active']}</span>`,
-    `<button class="btn" data-act="print-page">Print / PDF</button>${c ? `<a class="btn" href="#/statement/${c.id}/${p.id}">Statement of account</a>` : ''}<button class="btn" data-act="edit-project" data-id="${p.id}">Edit project</button><button class="btn" data-act="new-co" data-pid="${p.id}">+ Change order</button><a class="btn pri" href="#/new-invoice/${p.id}">+ New invoice</a>`) +
-    `<div class="kpis">${kpi('Original contract', money(p.contractValue, cur))}${kpi('Change orders', money(sum(p.changeOrders || [], c => c.value), cur), `${(p.changeOrders || []).length} CO${(p.changeOrders || []).length === 1 ? '' : 's'}`)}${kpi('Revised contract', money(st.total, cur))}${kpi('Invoiced to date', money(st.issued, cur), `${st.pct.toFixed(1)}% of contract${st.drafts ? ` · ${money(st.drafts, cur)} in drafts` : ''}`, 'ok')}${kpi('Left to invoice', money(st.left, cur))}${kpi('Outstanding (unpaid)', money(st.outstanding, cur), `Received ${money(st.received, cur)}`, st.outstanding ? 'warn' : '')}</div>
+    `<button class="btn" data-act="print-page">Print / PDF</button>${c ? `<a class="btn" href="#/statement/${c.id}/${p.id}">Statement of account</a>` : ''}<button class="btn" data-act="edit-project" data-id="${p.id}">Edit project</button><button class="btn" data-act="opening" data-id="${p.id}">Already invoiced</button><button class="btn" data-act="new-co" data-pid="${p.id}">+ Change order</button><a class="btn pri" href="#/new-invoice/${p.id}">+ New invoice</a>`) +
+    `<div class="kpis">${kpi('Original contract', money(p.contractValue, cur))}${kpi('Change orders', money(sum(p.changeOrders || [], c => c.value), cur), `${(p.changeOrders || []).length} CO${(p.changeOrders || []).length === 1 ? '' : 's'}`)}${kpi('Revised contract', money(st.total, cur))}${kpi('Invoiced to date', money(st.issued, cur), `${st.pct.toFixed(1)}% of contract${st.before ? ` · ${money(st.before, cur)} before this platform` : ''}${st.drafts ? ` · ${money(st.drafts, cur)} in drafts` : ''}`, 'ok')}${kpi('Left to invoice', money(st.left, cur))}${kpi('Outstanding (unpaid)', money(st.outstanding, cur), `Received ${money(st.received, cur)}`, st.outstanding ? 'warn' : '')}</div>
     ${(() => { const q = S.quotes.find(q => q.projectId === p.id); return q ? `<div class="card"><div class="card-b small">Awarded from quotation <a href="#/quote/${q.id}"><b>${esc(q.number)} Rev ${esc(curRev(q).rev)}</b></a> · ${money(curRev(q).amount, q.currency)} · sent ${fmtDate(curRev(q).date)}</div></div>` : ''; })()}
     <div class="card"><div class="card-b">${bar(st.pct, true)}<div class="small muted" style="margin-top:6px">${st.pct.toFixed(1)}% invoiced · ${money(st.left, cur)} remaining</div></div></div>
-    <div class="card"><div class="card-h"><h2>Original contract — payment breakdown</h2><b>${money(p.contractValue, cur)}</b></div>${taskTable(p, 'base')}</div>
+    <div class="card"><div class="card-h"><h2>Original contract — payment breakdown</h2><b>${money(p.contractValue, cur)}</b></div>${p.sched ? schedTable(p) : taskTable(p, 'base')}</div>
     ${cos}
     ${docsCard(p)}
     <div class="card"><div class="card-h"><h2>Invoices</h2><a class="btn sm pri" href="#/new-invoice/${p.id}">+ New invoice</a></div><div class="tw">${invoiceTable(invs, false)}</div></div>
@@ -841,6 +843,204 @@ function viewClients() {
   }).join('');
   return ph('Clients', 'Saved once, used on every invoice', `<a class="btn" href="#/statement">Statements of account</a><button class="btn" data-act="print-page">Print / PDF</button><button class="btn pri" data-act="new-client">+ New client</button>`) +
     `<div class="card"><div class="tw">${rows ? `<table><thead><tr><th>Client</th><th class="num">Projects</th><th class="num">Quotations</th><th class="num">Outstanding</th><th class="num hide-m">Overdue</th><th class="num hide-m">Avg. days to pay</th><th></th></tr></thead><tbody>${rows}</tbody></table>` : '<div class="empty">No clients yet.</div>'}</div></div>`;
+}
+
+/* ---------- PROGRESS SCHEDULES ---------- */
+/* A project with sched = 'items' (sub-items billed by % complete, with OUTIN's share of each) or 'progress' (amount earned per stage)
+   is billed on progress TO DATE: this invoice = progress to date − already invoiced. Tasks then carry fixed amounts (t.amount).
+   t.openAmt = invoiced before this platform; p.opening = { refs, date, list:[{label, amount}] } describes those invoices.
+   inv.sched is a frozen copy of the schedule printed with that invoice. */
+const r4 = n => Math.round((n + Number.EPSILON) * 1e4) / 1e4;
+const pTask = (p, id) => ((p || {}).tasks || []).find(t => t.id === id);
+const openingOf = (p, g) => r2(sum((p.tasks || []).filter(t => !g || (t.group || 'base') === g), t => t.openAmt));
+const schedItem = (p, t) => (p.items || []).find(i => i.id === t.item) || null;
+const itemFull = (p, id) => r2(sum((p.tasks || []).filter(t => t.item === id), t => t.full ?? t.amount));
+const NOSCOPE = 'Not in OUTIN scope';
+const schedStatus = (t, cum, st) => !num(t.amount) && num(t.full) ? NOSCOPE : cum >= 99.9999 ? 'Completed' : cum > 0 ? `Completed (${pctf(cum)})` : st || t.status || 'Pending';
+/* stage amounts of the latest invoice that has them, else the ones entered with the project */
+function lastProg(p, t, exclude) {
+  const inv = projInvoices(p.id).filter(i => i.id !== exclude && i.status !== 'void' && i.sched && (i.sched.rows || []).some(r => r.tid === t.id && r.prog)).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))[0];
+  return inv ? inv.sched.rows.find(r => r.tid === t.id).prog.slice() : (t.prog || p.stages.map(() => 0)).slice();
+}
+const isStage = (p, t) => p.sched === 'progress' && (t.group || 'base') === 'base';
+function schedStart(p, E) {
+  E.cum = {}; E.prog = {}; E.st = {};
+  (p.tasks || []).forEach(t => { const v = taskValue(p, t), old = E.sched && [...E.sched.rows, ...E.sched.cos].find(r => r.tid === t.id);
+    if (isStage(p, t)) E.prog[t.id] = old && old.prog ? old.prog.slice() : lastProg(p, t, E.id);
+    else E.cum[t.id] = old ? old.cum : v ? r4(taskInvoicedAmt(p.id, t.id, E.id) / v * 100) : 0;
+    E.st[t.id] = (old && old.st) || t.status || ''; });
+  E.title = E.title || p.invoiceTitle || 'Façade engineering and design services';
+}
+function schedRow(p, t, E) {
+  const v = taskValue(p, t), prev = taskInvoicedAmt(p.id, t.id, E.id), prog = isStage(p, t) ? (E.prog[t.id] || []).map(num) : null;
+  const elig = r2(prog ? sum(prog, x => x) : v * num(E.cum[t.id]) / 100), cum = v ? r4(elig / v * 100) : 0;
+  return { tid: t.id, group: t.group || 'base', sub: t.name, full: r2(num(t.full ?? t.amount ?? v)), share: v, prog, cum, st: E.st[t.id] || '', status: schedStatus(t, cum, E.st[t.id]), elig, prev, amt: r2(elig - prev) };
+}
+function schedSnapshot(p, E) {
+  const rows = [], cos = [];
+  (p.tasks || []).forEach(t => { const r = schedRow(p, t, E); if (r.group === 'base') { const it = schedItem(p, t); rows.push(it ? Object.assign(r, { item: it.id, no: it.no, ref: it.ref, loc: it.loc, name: it.name, iv: itemFull(p, it.id) }) : r); } else { const c = coById(p, r.group) || {}; cos.push(Object.assign(r, { co: `CO ${c.number || ''}`.trim(), name: c.title && c.title !== t.name ? `${c.title} — ${t.name}` : t.name })); } });
+  const ids = new Set((p.tasks || []).filter(t => (t.group || 'base') === 'base').map(t => t.id)), op = p.opening || {};
+  const earlier = projInvoices(p.id).filter(i => i.id !== E.id && i.status !== 'void').sort((a, b) => (a.issueDate || '').localeCompare(b.issueDate || '')).map(i => ({ label: `Invoice ${i.number}`, amount: r2(sum((i.lines || []).filter(l => ids.has(l.taskId)), l => l.amount)) })).filter(x => x.amount);
+  const o0 = openingOf(p, 'base');
+  return { mode: p.sched, stages: p.stages || [], rows, cos, title: E.title, prevList: [...(op.list && op.list.length ? op.list : o0 ? [{ label: `Invoiced previously${op.refs ? ` (${op.refs})` : ''}`, amount: o0 }] : []), ...earlier],
+    refs: [op.refs, ...earlier.map(x => x.label.replace('Invoice ', ''))].filter(Boolean).join(', '),
+    contract: { full: r2(sum(rows, r => r.full)), base: num(p.contractValue), coN: (p.changeOrders || []).length, cos: r2(sum(p.changeOrders || [], c => c.value)), total: projectTotal(p) } };
+}
+const schedLines = (p, E) => { const s = schedSnapshot(p, E); return [...s.rows, ...s.cos].filter(r => r.amt > 0.004).map(r => ({ id: uid(), taskId: r.tid, group: r.group, description: r.name && r.group === 'base' && r.no ? `${r.name} — ${r.sub}` : r.name || r.sub, itemValue: r.share, pct: r4(r.amt / r.share * 100), prevPct: r4(r.prev / r.share * 100), amount: r.amt })); };
+const schedBad = (p, E) => { const s = schedSnapshot(p, E); return [...s.rows, ...s.cos].filter(r => r.amt < -0.004 || r.elig > r.share + 0.004); };
+
+function viewSchedEditor(E, p) {
+  const s = schedSnapshot(p, E), stages = s.stages, all = [...s.rows, ...s.cos], ro = r => !r.share;
+  const amtC = r => `<td class="num" id="se-e-${r.tid}">${plain(r.elig)}</td><td class="num">${plain(r.prev)}</td><td class="num" id="amt-${r.tid}"><b>${plain(r.amt)}</b></td><td class="num" id="se-l-${r.tid}">${plain(r2(r.share - r.elig))}</td>`;
+  const cumI = r => ro(r) ? '<span class="small muted">—</span>' : `<input class="inp sm pct" type="number" inputmode="decimal" step="any" min="0" max="100" value="${esc(E.cum[r.tid])}" data-input="ed-cum" data-tid="${r.tid}" aria-label="Completed to date %, ${esc(r.sub)}">`;
+  const stI = r => ro(r) ? `<span class="small muted">${NOSCOPE}</span>` : `<select class="inp sm" data-input="ed-st" data-tid="${r.tid}" id="se-s-${r.tid}" style="${r.cum > 0 ? 'display:none' : ''}">${['Pending', 'In progress'].map(o => `<option ${o === (E.st[r.tid] || 'Pending') ? 'selected' : ''}>${o}</option>`).join('')}</select><span class="small" id="se-t-${r.tid}">${r.cum > 0 ? esc(r.status) : ''}</span>`;
+  let last = null; const nCol = p.sched === 'items' ? 8 : stages.length + 6;
+  const body = p.sched === 'items' ? s.rows.map(r => { const h = r.item !== last ? `<tr><td colspan="${nCol}" style="background:#f3f6f9;font-weight:650">${r.no ? esc(r.no) + '. ' : ''}${esc(r.name || 'Other items')} <span class="small muted">${[r.ref, r.loc].filter(Boolean).map(esc).join(' · ')}</span></td></tr>` : ''; last = r.item; return h + `<tr style="${ro(r) ? 'opacity:.5' : ''}"><td>${esc(r.sub)}</td><td class="num">${plain(r.share)}</td><td class="num">${cumI(r)}</td><td>${stI(r)}</td>${amtC(r)}</tr>`; }).join('')
+    : s.rows.map(r => `<tr><td><b>${esc(r.sub)}</b></td><td class="num">${plain(r.share)}</td>${stages.map((x, k) => `<td class="num"><input class="inp sm" style="width:86px;text-align:right" type="number" inputmode="decimal" step="any" value="${esc((E.prog[r.tid] || [])[k] ?? 0)}" data-input="ed-prog" data-tid="${r.tid}" data-k="${k}" aria-label="${esc(x)}, ${esc(r.sub)}"></td>`).join('')}${amtC(r)}</tr>`).join('');
+  const f = (k, l, t = 'text') => `<div class="f"><label>${l}</label><input type="${t}" ${t === 'number' ? 'step="any"' : ''} value="${esc(E[k] ?? '')}" data-input="ed-f" data-f="${k}"></div>`;
+  const tail = '<th class="num">To date</th><th class="num">Already invoiced</th><th class="num">This invoice</th><th class="num">Left</th>';
+  return ph(`${E.id ? 'Edit' : 'New'} invoice — ${esc(p.name)}`, `${esc((getClient(p.clientId) || {}).name || '')} · ${p.currency}`, `<a class="btn" href="#/${E.id ? 'invoice/' + E.id : 'project/' + p.id}">Cancel</a>`) +
+    `<div class="card"><div class="card-b"><div class="fgrid" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">${f('number', 'Invoice number')}${f('issueDate', 'Invoice date', 'date')}${f('termsDays', 'Payment terms (calendar days)', 'number')}${f('poRef', 'Client PO / contract ref.')}${f('taxRate', `${esc(E.taxLabel || 'Tax')} rate %`, 'number')}<div class="f" style="grid-column:1/-1"><label>Description on the invoice</label><input value="${esc(E.title || '')}" data-input="ed-f" data-f="title"></div></div></div></div>
+    <div class="card"><div class="card-h"><h2>Progress to date</h2><span class="small muted">${p.sched === 'items' ? 'Enter the total % completed so far' : 'Enter the total earned so far in each stage'} — what was already invoiced is deducted for you</span></div>
+      <div class="tw set"><table><thead><tr><th>Item</th><th class="num">${p.sched === 'items' ? 'OUTIN share' : 'Contract'}</th>${p.sched === 'items' ? '<th class="num">Completed %</th><th>Status</th>' : stages.map(x => `<th class="num">${esc(x)}</th>`).join('')}${tail}</tr></thead><tbody>${body}</tbody></table></div>
+      ${s.cos.length ? `<div class="card-h" style="border-top:1px solid var(--line)"><h2>Change orders</h2></div><div class="tw"><table><thead><tr><th>Change order</th><th class="num">Value</th><th class="num">Completed %</th><th>Status</th>${tail}</tr></thead><tbody>${s.cos.map(r => `<tr><td><b>${esc(r.co)}</b> ${esc(r.name)}</td><td class="num">${plain(r.share)}</td><td class="num">${cumI(r)}</td><td>${stI(r)}</td>${amtC(r)}</tr>`).join('')}</tbody></table></div>` : ''}
+      <div class="tw"><table><tbody>${E.extras.map((x, k) => `<tr><td><input class="inp sm" placeholder="Additional item (not counted against the contract)" value="${esc(x.description)}" data-input="ed-xdesc" data-k="${k}"></td><td class="num"><input class="inp sm money" type="number" inputmode="decimal" step="any" value="${x.amount}" data-input="ed-xamt" data-k="${k}"></td><td class="num"><button class="btn sm ghost danger" data-act="ed-xdel" data-k="${k}">Remove</button></td></tr>`).join('')}</tbody><tfoot><tr><td class="num">Subtotal</td><td class="num" id="ed-sub"></td><td></td></tr><tr><td class="num" id="ed-taxl"></td><td class="num" id="ed-tax"></td><td></td></tr><tr><td class="num">Total of this invoice</td><td class="num" id="ed-tot"></td><td></td></tr></tfoot></table></div>
+      <div class="card-b" style="border-top:1px solid var(--line)"><button class="btn sm" data-act="ed-xadd">+ Additional item</button></div></div>
+    <div class="card"><div class="card-b"><div class="f"><label>Notes shown on invoice</label><textarea data-input="ed-f" data-f="notes">${esc(E.notes || '')}</textarea></div></div></div><div id="ed-warn"></div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap"><button class="btn" data-act="ed-save" data-then="stay">Save draft</button><button class="btn pri" data-act="ed-save" data-then="send">Save &amp; mark as sent</button></div>`;
+}
+function updateSchedEditor(E, p) {
+  const s = schedSnapshot(p, E), set = (i, v) => { const e = document.getElementById(i); if (e) e.textContent = v; };
+  [...s.rows, ...s.cos].forEach(r => { set('se-e-' + r.tid, plain(r.elig)); set('amt-' + r.tid, plain(r.amt)); set('se-l-' + r.tid, plain(r2(r.share - r.elig))); set('se-t-' + r.tid, r.cum > 0 ? r.status : ''); const q = document.getElementById('se-s-' + r.tid); if (q) q.style.display = r.cum > 0 ? 'none' : ''; });
+  const sub = r2(sum(s.rows, r => r.amt) + sum(s.cos, r => r.amt) + sum(E.extras, x => x.amount)), tax = r2(sub * num(E.taxRate) / 100), bad = schedBad(p, E);
+  set('ed-sub', money(sub, E.currency)); set('ed-tax', money(tax, E.currency)); set('ed-taxl', `${E.taxLabel || 'Tax'} (${pctf(E.taxRate)})`); set('ed-tot', money(r2(sub + tax), E.currency));
+  const w = $('#ed-warn'); if (w) w.innerHTML = bad.length ? `<div class="warnbox" style="margin-bottom:12px">Check: ${bad.map(r => `${esc(r.sub)} (${r.amt < 0 ? 'progress is below what was already invoiced' : 'above its value'})`).join(', ')}</div>` : '';
+}
+
+/* ---- the schedule as neutral tables, drawn by both the page and the PDF ---- */
+const SC = { green: '#cdeccf', amber: '#ffe5a3', pink: '#f3c4c4', blue: '#e4edf7', navy: '#0d2b45', soft: '#f3f6f9', mute: '#7b8794' };
+function schedSpec(inv) {
+  const s = inv.sched, cur = inv.currency, whole = s.mode === 'items' && s.rows.every(r => [r.full, r.share, r.elig, r.prev, r.amt].every(v => Math.abs(v - Math.round(v)) < .004)), A = n => num(n) ? (whole ? amt(n, cur).replace(/\.0+$/, '') : amt(n, cur)) : '–', R = (t, o = {}) => ({ t, r: 1, ...o }), out = [], tot = k => r2(sum(s.rows, r => r[k])), T = (t, o = {}) => ({ t, b: 1, fill: SC.navy, color: '#ffffff', ...o });
+  if (s.mode === 'items') {
+    const seen = {}, body = s.rows.map(r => {
+      const none = !r.share, f = r.cum >= 99.9999 && !none ? SC.green : r.cum > 0 ? SC.amber : null, o = { fill: f, color: none ? SC.mute : null }, key = r.item || r.tid, first = !seen[key]; seen[key] = 1; const n = s.rows.filter(x => (x.item || x.tid) === key).length, g = (t, x = {}) => first ? { t, rs: n, fill: SC.blue, ...x } : null;
+      return [g(r.no || '', { b: 1 }), g(r.ref || ''), g(r.loc || ''), g(r.name || r.sub, { b: 1 }), g(A(r.iv ?? r.full), { r: 1 }), { t: r.sub, ...o }, R(A(r.full), o), R(A(r.share), o), R(A(r2(r.full - r.share)), o), { t: r.status, ...o }, R(r.cum && !none ? pctf(r2(r.cum)) : '–', o), R(A(r.elig), { ...o, b: 1 }), R(A(r.prev), o), R(A(r.amt), r.amt ? { fill: SC.pink, b: 1 } : o)];
+    });
+    body.push([T('TOTAL', { cs: 4 }), null, null, null, T(A(tot('full')), { r: 1 }), T(''), T(A(tot('full')), { r: 1 }), T(A(tot('share')), { r: 1 }), T(A(r2(tot('full') - tot('share'))), { r: 1 }), T(''), T(''), T(A(tot('elig')), { r: 1 }), T(A(tot('prev')), { r: 1 }), T(A(tot('amt')), { r: 1 })]);
+    out.push({ legend: [[SC.green, 'Completed: 100% of OUTIN share'], [SC.amber, 'Completed in part, at the % shown'], [SC.pink, 'Amount in this invoice']], cols: [['#', .5], ['Reference', 1.65], ['Location', 1.2], ['Description', 2], ['Item value', 1.15, 1], ['Sub-item / stage', 2.3], ['Sub-item value', 1.1, 1], ['OUTIN share', 1.1, 1], ['Deducted from OUTIN', 1.15, 1], ['Status', 1.65], ['% eligible', .9, 1], ['Eligible to date', 1.1, 1], ['Previously invoiced', 1.15, 1], ['This invoice', 1.1, 1]], body, small: 1 });
+    const a = r2(sum(s.rows.filter(r => r.cum >= 99.9999), r => r.elig)), b = r2(tot('elig') - a);
+    out.push({ title: 'Invoicing summary', narrow: 1, cols: [['', .4], ['Description', 6], [`Amount (${cur})`, 1.6, 1]], body: [['A', 'Completed items, eligible at 100%', a], ['B', 'Completed items, eligible at the % shown', b], ['C', 'Total allowed to invoice to date (A + B)', tot('elig'), 1], ['D', `Previously invoiced${s.refs ? ` (${s.refs})` : ''}`, tot('prev')], ['E', `Remaining to invoice: this invoice ${inv.number} (C − D)`, tot('amt'), 1], ['F', 'Left to invoice after this invoice (OUTIN share − C)', r2(tot('share') - tot('elig'))]].map(([k, l, v, bold]) => [{ t: k, b: bold }, { t: l, b: bold }, R(A(v), { b: bold, fill: k === 'E' ? SC.pink : null })]) });
+  } else {
+    const P = s.stages;
+    out.push({ title: 'Contract vs. actual progress', cols: [['Description', 2.6], ['Contract amount', 1.3, 1], ...P.map(x => [x, 1.2, 1]), ['Total progress to date', 1.3, 1], ['Remaining balance', 1.3, 1]], body: [...s.rows.map(r => [{ t: r.sub, b: 1 }, R(A(r.share)), ...P.map((_, k) => R(A((r.prog || [])[k]))), R(A(r.elig), { b: 1, fill: SC.amber }), R(A(r2(r.share - r.elig)), { fill: SC.blue })]), [T('TOTAL'), T(A(tot('share')), { r: 1 }), ...P.map((_, k) => T(A(r2(sum(s.rows, r => (r.prog || [])[k]))), { r: 1 })), T(A(tot('elig')), { r: 1 }), T(A(r2(tot('share') - tot('elig'))), { r: 1 })]] });
+    out.push({ title: 'Invoicing summary — original contract', narrow: 1, cols: [['Description', 6], [`Amount (${cur})`, 1.7, 1]], body: [[{ t: 'Total progress to date', b: 1 }, R(A(tot('elig')), { b: 1 })], ...s.prevList.map(x => [{ t: x.label }, R('−' + amt(x.amount, cur))]), [{ t: 'Balance to be paid in this invoice', b: 1 }, R(A(tot('amt')), { b: 1, fill: SC.pink })]] });
+  }
+  if (s.cos.length) { const k = f => r2(sum(s.cos, r => r[f])); out.push({ title: 'Change orders', cols: [['Change order', 1.2], ['Description', 3.4], ['Value', 1.1, 1], ['Completed', 1.1, 1], ['Progress to date', 1.2, 1], ['Previously invoiced', 1.2, 1], ['This invoice', 1.1, 1], ['Remaining', 1.1, 1]], body: s.cos.map(r => [{ t: r.co, b: 1 }, { t: r.name }, R(A(r.share)), R(pctf(r2(r.cum))), R(A(r.elig)), R(A(r.prev)), R(A(r.amt), r.amt ? { fill: SC.pink, b: 1 } : {}), R(A(r2(r.share - r.elig)))]).concat(s.cos.length > 1 ? [[T('TOTAL', { cs: 2 }), null, T(A(k('share')), { r: 1 }), T(''), T(A(k('elig')), { r: 1 }), T(A(k('prev')), { r: 1 }), T(A(k('amt')), { r: 1 }), T(A(r2(k('share') - k('elig'))), { r: 1 })]] : []) }); }
+  const notes = s.mode === 'items' ? ['“OUTIN share” is the portion of each sub-item payable to OUTIN. “Deducted from OUTIN” is outside OUTIN’s scope.', '“% eligible” applies to the OUTIN share. The remaining % and the items in progress or pending will be invoiced in later invoices.'] : [];
+  return { tables: out, notes: [...notes, `All amounts are in ${cur}, excluding taxes.`], wide: s.mode === 'items' };
+}
+/* rows of the first page and the contract summary */
+function schedFront(inv) {
+  const s = inv.sched, c = s.contract, base = r2(sum(s.rows, r => r.amt)), M = v => money(v, inv.currency), prev = r2(sum(s.rows, r => r.prev) + sum(s.cos, r => r.prev)), now = r2(base + sum(s.cos, r => r.amt)), out = [];
+  if (base) out.push([s.title, c.base, r2(base / c.base * 100), base]); s.cos.filter(r => r.amt).forEach(r => out.push([`Change order ${r.co.replace(/^CO\s*/, '')} — ${r.name}`, r.share, r2(r.amt / r.share * 100), r.amt])); (inv.lines || []).filter(l => !l.taskId).forEach(l => out.push([l.description, null, null, l.amount]));
+  const ded = r2(c.full - c.base);
+  return { rows: out, sum: [...(ded > 0 ? [['Total value of the items', M(c.full)], ['Not in OUTIN scope', M(-ded)]] : []), [ded > 0 ? 'OUTIN contract value' : 'Original contract value', M(c.base)], ...(c.coN ? [[`Approved change orders (${c.coN})`, M(c.cos)], ['Revised contract value', M(c.total), 1]] : []), ['Previously invoiced', M(prev)], ['This invoice', M(now)], ['Invoiced to date', `${M(r2(prev + now))} (${(c.total ? (prev + now) / c.total * 100 : 0).toFixed(1)}%)`], ['Balance remaining on contract', M(r2(c.total - prev - now)), 1]] };
+}
+function schedHtml(inv) {
+  const sp = schedSpec(inv), p = getProject(inv.projectId) || {}, cell = (c, h) => c ? `<${h || 'td'} ${c.rs ? `rowspan="${c.rs}"` : ''} ${c.cs ? `colspan="${c.cs}"` : ''} style="${c.fill ? `background:${c.fill};` : ''}${c.color ? `color:${c.color};` : ''}${c.b ? 'font-weight:700;' : ''}${c.r ? 'text-align:right;white-space:nowrap' : ''}">${esc(c.t)}</${h || 'td'}>` : '';
+  return `<div class="invdoc sched ${sp.wide ? 'wide' : ''}"><h3>${esc(p.name || '')} — invoice breakdown</h3><div class="muted">Attached to invoice ${esc(inv.number)} · ${esc((getClient(inv.clientId) || {}).name || '')} · ${fmtDate(inv.issueDate)} · ${inv.currency}</div>${sp.tables.map(t => `${t.title ? `<div class="lbl sec">${esc(t.title)}</div>` : ''}${t.legend ? `<div class="sleg">${t.legend.map(([c, l]) => `<span><i style="background:${c}"></i>${esc(l)}</span>`).join('')}</div>` : ''}<div class="tw"><table class="sct ${t.small ? 'sm' : ''} ${t.narrow ? 'nar' : ''}"><thead><tr>${t.cols.map(c => cell({ t: c[0], r: c[2], b: 1 }, 'th')).join('')}</tr></thead><tbody>${t.body.map(r => `<tr>${r.map(c => cell(c)).join('')}</tr>`).join('')}</tbody></table></div>`).join('')}<div class="snote">${sp.notes.map(n => `<div>${esc(n)}</div>`).join('')}</div></div>`;
+}
+
+/* ---------- INVOICE PDF ---------- */
+function invoicePdfDef(inv, logo) {
+  const s = S.settings, co = coLines(), c = getClient(inv.clientId) || {}, p = getProject(inv.projectId) || {}, cur = inv.currency, NAVY = '#0d2b45', GREY = '#6b7a8c', LINE = '#e3e8ef', SOFT = '#f3f6f9', R = (t, o = {}) => ({ text: t, alignment: 'right', noWrap: true, ...o }), H = (t, r) => ({ text: t, color: '#fff', bold: true, fontSize: 8, fillColor: NAVY, alignment: r ? 'right' : 'left' });
+  const lbl = t => ({ text: t.toUpperCase(), fontSize: 7.5, bold: true, color: GREY, characterSpacing: .5, margin: [0, 0, 0, 3] }), txt = a => a.filter(Boolean).map(t => ({ text: t })), none = { hLineWidth: () => 0, vLineWidth: () => 0, paddingTop: () => 1.5, paddingBottom: () => 1.5, paddingLeft: () => 8, paddingRight: () => 0 };
+  const lay = { hLineWidth: i => i ? .6 : 0, vLineWidth: () => 0, hLineColor: () => LINE, paddingLeft: () => 6, paddingRight: () => 6, paddingTop: () => 5, paddingBottom: () => 5 }, front = inv.sched ? schedFront(inv) : null, body = [[H('#'), H('Description'), H(`Item value (${cur})`, 1), H('% invoiced', 1), H(`Amount (${cur})`, 1)]]; let n = 0;
+  if (front) front.rows.forEach((r, i) => body.push([String(++n), { stack: [{ text: r[0] }, ...(i === 0 ? [{ text: 'Breakdown as per attached schedule', color: GREY, fontSize: 8 }] : [])] }, R(r[1] == null ? '' : plain(r[1])), R(r[2] == null ? '' : pctf(r[2])), R(plain(r[3]))]));
+  else { const G = {}; (inv.lines || []).forEach(l => (G[l.taskId ? l.group || 'base' : 'extra'] = G[l.taskId ? l.group || 'base' : 'extra'] || []).push(l)); const ks = Object.keys(G), multi = ks.length > 1 || ks[0] !== 'base';
+    ks.forEach(g => { const o = coById(p, g); if (multi) body.push([{ text: g === 'base' ? 'Original contract scope' : g === 'extra' ? 'Additional items' : `Change order ${o ? `${o.number || ''} — ${o.title || ''}` : ''}`, colSpan: 5, bold: true, fillColor: SOFT, fontSize: 8.5 }, ...Array.from({ length: 4 }, () => ({ text: '' }))]); G[g].forEach(l => body.push([String(++n), { stack: [{ text: l.description }, ...(l.taskId && num(l.prevPct) ? [{ text: `Previously invoiced ${pctf(l.prevPct)} · ${pctf(r2(num(l.prevPct) + num(l.pct)))} of item invoiced to date`, color: GREY, fontSize: 8 }] : [])] }, R(l.taskId ? plain(l.itemValue) : ''), R(l.taskId ? pctf(l.pct) : ''), R(plain(l.amount))])); }); }
+  const tot = [['Subtotal', money(invSubtotal(inv), cur)], ...(num(inv.taxRate) ? [[`${inv.taxLabel || 'Tax'} (${pctf(inv.taxRate)})`, money(invTax(inv), cur)]] : [])].map(([a, b]) => [a, R(b)]); tot.push([{ text: 'Total due', bold: true, color: '#fff', fillColor: NAVY, fontSize: 11 }, R(money(invTotal(inv), cur), { bold: true, color: '#fff', fillColor: NAVY, fontSize: 11 })]);
+  if (invPaid(inv)) tot.push(['Paid', R('−' + money(invPaid(inv), cur))], [{ text: 'Balance', bold: true }, R(money(invBalance(inv), cur), { bold: true })]);
+  const cs = front ? (s.showContractSummary ? front.sum : null) : contractSummaryRows(inv, p);
+  const meta = [['Invoice no.', { text: inv.number, bold: true }], ['Date', fmtDate(inv.issueDate)], ['Terms', `${num(inv.termsDays)} calendar days`], ['Due date', { text: fmtDate(inv.dueDate || addDays(inv.issueDate || todayISO(), inv.termsDays)), bold: true }], ...(inv.periodFrom || inv.periodTo ? [['Period', `${fmtDate(inv.periodFrom)} – ${fmtDate(inv.periodTo)}`]] : [])], st = invState(inv);
+  const content = [{ columns: [{ width: '*', stack: [...(logo ? [logo] : []), { text: co.name, bold: true, fontSize: 12, color: NAVY, margin: [0, 0, 0, 2] }, ...txt([co.addr, co.contact, co.tax]).map(t => ({ ...t, color: '#4a5868' }))] }, { width: 210, stack: [{ text: 'INVOICE', bold: true, fontSize: 21, color: NAVY, alignment: 'right', characterSpacing: 2, margin: [0, 0, 0, 6] }, { table: { widths: ['*', 'auto'], body: meta.map(([a, b]) => [{ text: a, color: GREY, alignment: 'right' }, b]) }, layout: none }, ...(['paid', 'void'].includes(st) ? [{ text: st.toUpperCase(), bold: true, fontSize: 15, color: st === 'paid' ? '#1e8e5a' : '#c53030', alignment: 'right', margin: [0, 5, 0, 0] }] : [])] }] },
+    { columns: [{ stack: [lbl('Bill to'), { text: c.name || '', bold: true }, ...txt([c.contact && `Attn: ${c.contact}`, c.address, c.email, c.taxId && `Tax no.: ${c.taxId}`])] }, { stack: [lbl('Project'), { text: p.name || '', bold: true }, ...txt([p.code && `Ref: ${p.code}`, p.location, (inv.poRef || p.poRef) && `Client PO / contract ref.: ${inv.poRef || p.poRef}`])] }], columnGap: 24, margin: [0, 22, 0, 16] },
+    { table: { headerRows: 1, dontBreakRows: true, widths: [14, '*', 78, 52, 82], body }, layout: lay }, { columns: [{ width: '*', text: '' }, { width: 235, table: { widths: ['*', 'auto'], body: tot }, layout: { ...lay, hLineWidth: () => 0 } }], margin: [0, 8, 0, 0], unbreakable: true }];
+  if (front) content.push({ text: [{ text: 'Total in words: ', bold: true }, inWords(invTotal(inv), cur)], alignment: 'right', margin: [0, 6, 0, 0] });
+  if (cs) content.push({ unbreakable: true, margin: [0, 16, 0, 0], stack: [lbl('Contract summary (excl. tax)'), { table: { widths: ['*', 'auto'], body: cs.map(([a, b, x]) => [{ text: a, bold: !!x }, R(b, { bold: !!x })]) }, layout: { ...lay, paddingTop: () => 3, paddingBottom: () => 3 } }] });
+  if (co.bank || inv.notes) content.push({ unbreakable: true, columns: [...(co.bank ? [{ stack: [lbl('Payment details'), { text: co.bank }] }] : []), ...(inv.notes ? [{ stack: [lbl('Notes'), { text: inv.notes }] }] : [])], columnGap: 24, margin: [0, 18, 0, 0] });
+  if (inv.sched) { const sp = schedSpec(inv), W = sp.wide ? 841.89 - 56 : 515.28, pc = x => !x ? { text: '' } : { text: x.t, bold: !!x.b, alignment: x.r ? 'right' : 'left', ...(x.fill ? { fillColor: x.fill } : {}), ...(x.color ? { color: x.color } : {}), ...(x.rs > 1 ? { rowSpan: x.rs } : {}), ...(x.cs ? { colSpan: x.cs } : {}) };
+    content.push({ text: `${p.name || ''} — invoice breakdown`, bold: true, fontSize: 13, color: NAVY, pageBreak: 'before', ...(sp.wide ? { pageOrientation: 'landscape' } : {}), margin: [0, 0, 0, 2] }, { text: `Attached to invoice ${inv.number} · ${c.name || ''} · ${fmtDate(inv.issueDate)} · ${cur}`, color: GREY, margin: [0, 0, 0, 8] });
+    sp.tables.forEach(t => { const px = t.small ? 3 : 6, py = t.small ? 1.15 : sp.wide ? 1.7 : 4, w = t.narrow ? Math.min(W, 430) : W, ws = t.cols.reduce((a, x) => a + x[1], 0), av = w - t.cols.length * px * 2 - (t.cols.length + 1) * .5;
+      const mk = rows => ({ table: { headerRows: 1, dontBreakRows: !t.small, widths: t.cols.map(x => x[1] / ws * av), body: [t.cols.map(x => H(x[0], x[2])).map(h => ({ ...h, fontSize: t.small ? 6.6 : 8 })), ...rows.map(r => r.map(pc))] }, layout: { hLineWidth: () => .5, vLineWidth: () => .5, hLineColor: () => '#cfd8e2', vLineColor: () => '#cfd8e2', paddingLeft: () => px, paddingRight: () => px, paddingTop: () => py, paddingBottom: () => py }, fontSize: t.small ? 6.8 : sp.wide ? 8 : 8.5 });
+      // the long table is cut between items, one piece per page: merged cells must not cross a page
+      const cut = []; if (t.small) { let i = 0; const B = t.body; while (i < B.length) { let n = (B[i][0] && B[i][0].rs) || 1; const c = cut[cut.length - 1]; if (c && c.length + n <= 36) c.push(...B.slice(i, i + n)); else cut.push(B.slice(i, i + n)); i += n; } }
+      if (t.legend) content.push({ columns: t.legend.map(([k, l]) => ({ width: 'auto', columns: [{ width: 12, canvas: [{ type: 'rect', x: 0, y: 1, w: 9, h: 7, color: k }] }, { width: 'auto', text: l, fontSize: 7.5 }] })), columnGap: 16, margin: [0, 0, 0, 5] });
+      if (t.small) cut.forEach((c, i) => content.push({ ...mk(c), ...(i ? { pageBreak: 'before' } : {}) })); else content.push({ unbreakable: true, margin: [0, sp.wide ? 8 : 12, 0, 0], stack: [...(t.title ? [lbl(t.title)] : []), mk(t.body)], ...(sp.wide && t.narrow ? { stack: undefined, columns: [{ width: 432, stack: [lbl(t.title), mk(t.body)] }, { width: '*', stack: sp.notes.map(x => ({ text: x, margin: [0, 0, 0, 3] })), color: GREY, fontSize: 7.5, margin: [0, 12, 0, 0] }], columnGap: 20 } : {}) }); });
+    if (!sp.wide) content.push({ stack: sp.notes.map(t => ({ text: t })), color: GREY, fontSize: 7.5, margin: [0, 10, 0, 0] }); }
+  return { pageSize: 'A4', pageMargins: inv.sched && schedSpec(inv).wide ? [28, 34, 28, 36] : [40, 40, 40, 44], info: { title: `Invoice ${inv.number}`, author: co.name }, defaultStyle: { fontSize: 9, lineHeight: 1.15, color: '#1b2430' }, content, footer: (i, t) => ({ margin: [40, 10, 40, 0], columns: [{ text: `${co.name} · Invoice ${inv.number}`, color: GREY, fontSize: 7.5 }, { text: `Page ${i} of ${t}`, alignment: 'right', color: GREY, fontSize: 7.5, width: 70 }] }) };
+}
+function contractSummaryRows(inv, p) {
+  if (!S.settings.showContractSummary || !p.id || !(inv.lines || []).some(l => l.taskId)) return null;
+  const others = projInvoices(p.id).filter(o => o.id !== inv.id && isIssued(o) && ((o.issueDate || '') < (inv.issueDate || '') || ((o.issueDate || '') === (inv.issueDate || '') && (o.number || '') < (inv.number || '')))), prev = r2(openingOf(p) + sum(others, invContractAmt)), n = (p.changeOrders || []).length, total = projectTotal(p), now = invContractAmt(inv), M = v => money(v, inv.currency);
+  return [['Original contract value', M(p.contractValue)], ...(n ? [[`Approved change orders (${n})`, M(sum(p.changeOrders, c => c.value))], ['Revised contract value', M(total), 1]] : []), ['Previously invoiced', M(prev)], ['This invoice', M(now)], ['Invoiced to date', `${M(r2(prev + now))} (${total ? ((prev + now) / total * 100).toFixed(1) : 0}%)`], ['Balance remaining on contract', M(r2(total - prev - now)), 1]];
+}
+async function invoicePdf(id, btn) {
+  const inv = getInvoice(id), t = btn.textContent;
+  if (noLatin(JSON.stringify([getClient(inv.clientId), (getProject(inv.projectId) || {}).name, inv.lines, inv.notes]))) { toast('Contains Arabic or similar text — choose “Save as PDF” in the print window'); return setTimeout(ACT.print, 900); }
+  btn.disabled = true; btn.textContent = 'Preparing PDF…';
+  try { await pdfReady(); const def = invoicePdfDef(inv, await logoPng(logoSrc())); const blob = await new Promise((res, rej) => { setTimeout(() => rej(new Error('the PDF took too long — use Print instead')), 30000); try { window.pdfMake.createPdf(def).getBlob(res); } catch (e) { rej(e); } }); await saveFile(`OUTIN_Invoice_${safeName(inv.number)}.pdf`, blob); } catch (e) { console.error(e); toast('PDF not saved: ' + (e.message || e), 'err'); }
+  btn.disabled = false; btn.textContent = t;
+}
+
+/* ---- project page pieces ---- */
+function schedTable(p) {
+  let last = null; const rows = (p.tasks || []).filter(t => (t.group || 'base') === 'base').map(t => { const it = schedItem(p, t), v = taskValue(p, t), ia = taskInvoicedAmt(p.id, t.id), h = it && it.id !== last ? `<tr><td colspan="6" style="background:#f3f6f9;font-weight:650">${esc(it.no)}. ${esc(it.name)} <span class="small muted">${[it.ref, it.loc].filter(Boolean).map(esc).join(' · ')} · ${plain(itemFull(p, it.id))}</span></td></tr>` : ''; last = it && it.id;
+    return h + `<tr style="${v ? '' : 'opacity:.5'}"><td>${esc(t.name)}</td>${p.sched === 'items' ? `<td class="num">${plain(num(t.full ?? v))}</td>` : ''}<td class="num">${v ? plain(v) : '<span class="small">not in scope</span>'}</td><td style="width:120px">${v ? `${bar(ia / v * 100)}<div class="small muted">${pctf(r2(ia / v * 100))} · ${plain(ia)}</div>` : ''}</td><td class="num">${plain(r2(v - ia))}</td><td class="num"><button class="btn sm ghost" data-act="sc-edit" data-pid="${p.id}" data-tid="${t.id}">Edit</button></td></tr>`; }).join('');
+  return `<div class="tw"><table><thead><tr><th>Item</th>${p.sched === 'items' ? '<th class="num">Full value</th>' : ''}<th class="num">${p.sched === 'items' ? 'OUTIN share' : 'Contract amount'}</th><th>Invoiced</th><th class="num">Left</th><th></th></tr></thead><tbody>${rows}</tbody></table></div><div class="card-b" style="border-top:1px solid var(--line)"><button class="btn sm" data-act="sc-edit" data-pid="${p.id}" data-tid="">+ Add item</button></div>`;
+}
+function openSchedTask(pid, tid) {
+  const p = getProject(pid), t = tid ? pTask(p, tid) : {}, isI = p.sched === 'items', done = tid ? taskInvoicedAmt(pid, tid) : 0;
+  modal(tid ? 'Edit item' : 'Add item', `<div class="fgrid">${isI && !tid ? fs('item', 'Belongs to', [...(p.items || []).map(i => [i.id, `${i.no}. ${i.name}`]), ['__new', '+ New item']], '') + fi('iname', 'New item: description') + fi('iref', 'New item: reference') + fi('iloc', 'New item: location') : ''}${fi('name', isI ? 'Sub-item / stage *' : 'Description *', t.name)}${isI ? fi('full', 'Full value', t.full ?? t.amount, 'number', 'step="any"') : ''}${fi('amount', isI ? 'OUTIN share *' : 'Contract amount *', t.amount, 'number', 'step="any"')}</div><div class="hint">The contract value is updated to the total of the items.</div>`, 'Save', async v => {
+    if (!v.name.trim()) { toast('Enter a name', 'err'); return false; } if (num(v.amount) < done - .004) { toast(`${plain(done)} is already invoiced on this item`, 'err'); return false; }
+    const o = clone(getProject(pid)); let it = v.item; if (it === '__new') { if (!v.iname.trim()) { toast('Describe the new item', 'err'); return false; } it = uid(); o.items = [...(o.items || []), { id: it, no: String(Math.max(0, ...(o.items || []).map(i => num(i.no))) + 1), name: v.iname.trim(), ref: v.iref, loc: v.iloc }]; }
+    const d = { name: v.name.trim(), amount: r2(num(v.amount)), ...(isI ? { full: r2(num(v.full) || num(v.amount)) } : {}) };
+    if (tid) Object.assign(pTask(o, tid), d); else { const n = { id: uid(), group: 'base', pct: 0, ...(isI ? { item: it } : {}), ...d }, at = isI ? o.tasks.map(x => x.item).lastIndexOf(it) : o.tasks.map(x => x.group || 'base').lastIndexOf('base'); o.tasks.splice(at < 0 ? o.tasks.length : at + 1, 0, n); }
+    o.contractValue = r2(sum(o.tasks.filter(x => (x.group || 'base') === 'base'), x => x.amount)); await put('project', o); toast('Saved');
+  });
+}
+/* what was invoiced before the project was entered here */
+function openOpening(pid) {
+  const p = getProject(pid), op = p.opening || {}, T = (p.tasks || []).filter(t => taskValue(p, t));
+  if (!T.length) return toast('Add the payment items first', 'err');
+  modal('Already invoiced before this platform', `<p class="muted" style="margin-top:0">Enter the amount invoiced so far on each item, excluding tax. New invoices then continue from there. The old invoices themselves are not recreated.</p><div class="fgrid">${fi('refs', 'Earlier invoice numbers', op.refs)}${fi('date', 'Invoiced up to', op.date || todayISO(), 'date')}</div><div class="tw" style="margin-top:10px"><table><tbody>${T.map(t => { const it = schedItem(p, t), o = coById(p, t.group); return `<tr><td>${it ? `<span class="small muted">${esc(it.name)}</span><br>` : ''}${o ? `CO ${esc(o.number)} — ` : ''}${esc(t.name)}<div class="small muted">of ${plain(taskValue(p, t))}</div></td><td class="num"><input class="inp sm money" type="number" step="any" min="0" data-op="${t.id}" value="${num(t.openAmt) || ''}"></td></tr>`; }).join('')}</tbody></table></div>`, 'Save', async (v, m) => {
+    const o = clone(getProject(pid)); let bad = ''; m.querySelectorAll('[data-op]').forEach(i => { const t = pTask(o, i.dataset.op), later = r2(taskInvoicedAmt(pid, t.id) - num(t.openAmt)), a = r2(num(i.value)); if (a < 0 || a + later > taskValue(o, t) + .004) bad = t.name; t.openAmt = a; });
+    if (bad) { toast(`${bad}: more than the item’s value`, 'err'); return false; }
+    const b = openingOf(o, 'base'); o.opening = { ...op, refs: v.refs.trim(), date: v.date, list: op.list && Math.abs(sum(op.list, x => x.amount) - b) < .01 ? op.list : [] }; await put('project', o); toast('Saved');
+  });
+}
+
+/* ---- import of projects already under way (file prepared for OUTIN; checked, then written once) ---- */
+async function openImport(file) {
+  let j; try { j = JSON.parse(await file.text()); if (j.outinImport !== 1 || !Array.isArray(j.items)) throw 0; } catch (e) { return toast('This is not an OUTIN project file', 'err'); }
+  const cz = t => String(t || '').toLowerCase().replace(/[^a-z0-9]/g, ''), items = j.items.filter(x => !getProject(x.project.id)), skipped = j.items.length - items.length; if (!items.length) return toast('These projects are already in the platform');
+  const used = new Set(S.invoices.map(i => i.number)); let k = Math.max(1, num(S.settings.nextNumber)); const next = y => { let n; do { n = S.settings.numberFormat.replace('{YYYY}', y).replace(/\{(#+)\}/, (m, h) => String(k).padStart(h.length, '0')); k++; } while (used.has(n)); return n; };
+  const pre = items.map(x => { const e = x.invoice, val = r2(num(x.project.contractValue) + sum(x.project.changeOrders || [], c => c.value)), op = openingOf(x.project), m = S.clients.find(c => cz(c.name) === cz(x.client.name)); const now = r2(sum(x.project.tasks, t => (e.prog && e.prog[t.id] ? sum(e.prog[t.id], v => v) : taskValue(x.project, t) * num((e.cum || {})[t.id]) / 100) - num(t.openAmt))); return { val, op, now, m, num: e.number || next((e.issueDate || todayISO()).slice(0, 4)) }; });
+  const cs = (x, i) => `<select name="c${i}">${[['__new', `Create “${x.client.name}”`], ...S.clients.map(c => [c.id, `Use existing: ${c.name}`])].map(([v, l]) => `<option value="${esc(v)}" ${pre[i].m && pre[i].m.id === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const D = DEFAULT_SETTINGS, st = j.settings || {}, fill = {}; if (st.companyAddress && [D.companyAddress, blankSettings().companyAddress, ''].includes(S.settings.companyAddress)) fill.companyAddress = st.companyAddress; ['companyPhone', 'companyTaxId'].forEach(f => { if (st[f] && !S.settings[f]) fill[f] = st[f]; });
+  modal('Import projects', `${skipped ? `<div class="warnbox" style="margin:0 0 12px">${skipped} already imported, skipped.</div>` : ''}${items.map((x, i) => { const c = x.project.currency, r = pre[i], L = (a, b, z) => `<tr><td>${z ? `<b>${a}</b>` : a}</td><td class="num">${z ? `<b>${b}</b>` : b}</td></tr>`; return `<div style="${i ? 'margin-top:20px;border-top:1px solid var(--line);padding-top:16px' : ''}"><h3 style="margin:0 0 8px">${esc(x.project.name)}</h3><div class="fgrid"><div class="f"><label>Client</label>${cs(x, i)}</div>${fi('n' + i, 'Number of the draft invoice', r.num)}</div><table style="margin-top:8px"><tbody>${L('Contract', money(x.project.contractValue, c))}${(x.project.changeOrders || []).map(o => L(`Change order ${esc(o.number)}`, money(o.value, c))).join('')}${L('Already invoiced', money(r.op, c))}${L(`Draft invoice, dated ${fmtDate(x.invoice.issueDate)}`, money(r.now, c), 1)}${L('Left to invoice after it', money(r2(r.val - r.op - r.now), c))}</tbody></table></div>`; }).join('')}${Object.keys(fill).length ? '<p class="small muted">Also fills your empty company address, phone or tax number in Settings.</p>' : ''}<p class="small muted">Invoices are created as drafts. Nothing is sent.</p>`, 'Import', async v => {
+    const nums = items.map((_, i) => v['n' + i].trim()); if (nums.some(n => !n) || new Set(nums).size < nums.length || nums.some(n => S.invoices.some(q => q.number === n))) { toast('Each invoice needs its own unused number', 'err'); return false; }
+    if (Object.keys(fill).length) await put('settings', Object.assign({}, S.settings, fill));
+    for (let i = 0; i < items.length; i++) {
+      const x = items[i]; let cid = v['c' + i]; if (cid === '__new') { cid = uid(); await put('client', Object.assign({}, x.client, { id: cid })); }
+      const p = Object.assign({}, clone(x.project), { clientId: cid, createdAt: new Date().toISOString() }); await put('project', p);
+      const E = Object.assign({ id: null, extras: [], notes: S.settings.defaultNotes, termsDays: num(S.settings.defaultTermsDays), poRef: '' }, clone(x.invoice), { projectId: p.id, clientId: cid, currency: p.currency, taxRate: num(p.taxRate), taxLabel: p.taxLabel || 'Tax' }); const cum = E.cum || {}, prog = E.prog || {}, sx = E.st || {}; schedStart(p, E); Object.assign(E.cum, cum); Object.assign(E.prog, prog); Object.assign(E.st, sx);
+      const inv = { id: uid(), status: 'draft', payments: [], createdAt: new Date().toISOString(), number: nums[i], projectId: p.id, clientId: cid, currency: p.currency, taxRate: E.taxRate, taxLabel: E.taxLabel, issueDate: E.issueDate, termsDays: num(E.termsDays), poRef: E.poRef, notes: E.notes, lines: schedLines(p, E), sched: schedSnapshot(p, E) };
+      await put('invoice', inv);
+      const nx = nums[i].match(/(\d+)\D*$/); if (!x.invoice.number && nums[i] === pre[i].num && nx) await put('settings', Object.assign({}, S.settings, { nextNumber: num(nx[1]) + 1 }));
+    }
+    toast(`${items.length} project${items.length > 1 ? 's' : ''} imported`); setTimeout(() => go('invoices'), 10);
+  });
 }
 
 /* ---------- STATEMENT OF ACCOUNT ---------- */
@@ -872,13 +1072,14 @@ function stmtData(cid, pid, cur, from, to) {
   open.sort((a, b) => invDue(a.inv).localeCompare(invDue(b.inv)));
   const projects = Object.entries(byP).map(([id, g]) => ({ p: getProject(id) || { name: '—' }, billed: r2(g.billed), paid: r2(g.paid), bal: r2(g.billed - g.paid) })).sort((a, b) => (a.p.name || '').localeCompare(b.p.name || ''));
   const p = pid ? getProject(pid) : null; let contract = null;
-  if (p) { const done = r2(sum(projInvoices(pid).filter(i => isIssued(i) && (i.issueDate || '') <= to), invContractAmt)); contract = { base: num(p.contractValue), cos: sum(p.changeOrders || [], c => c.value), n: (p.changeOrders || []).length, total: projectTotal(p), done, left: r2(projectTotal(p) - done) }; }
-  return { c: getClient(cid) || {}, p, cur, from, to, rows, opening, invoiced: r2(sum(rows, e => e.debit)), received: r2(sum(rows, e => e.credit)), closing: run, open, ageing: ageing.map(r2), credits: r2(credits), overdue: r2(ageing[1] + ageing[2] + ageing[3] + ageing[4]), projects, contract };
+  if (p) { const done = r2(openingOf(p) + sum(projInvoices(pid).filter(i => isIssued(i) && (i.issueDate || '') <= to), invContractAmt)); contract = { base: num(p.contractValue), cos: sum(p.changeOrders || [], c => c.value), n: (p.changeOrders || []).length, total: projectTotal(p), done, left: r2(projectTotal(p) - done) }; }
+  const earlier = S.projects.filter(x => x.clientId === cid && (!pid || x.id === pid) && x.currency === cur && openingOf(x));
+  return { earlier: r2(sum(earlier, x => openingOf(x))), c: getClient(cid) || {}, p, cur, from, to, rows, opening, invoiced: r2(sum(rows, e => e.debit)), received: r2(sum(rows, e => e.credit)), closing: run, open, ageing: ageing.map(r2), credits: r2(credits), overdue: r2(ageing[1] + ageing[2] + ageing[3] + ageing[4]), projects, contract };
 }
 const stmtPeriod = d => d.from ? `${fmtDate(d.from)} – ${fmtDate(d.to)}` : `All transactions to ${fmtDate(d.to)}`;
 const stmtProj = e => { const p = getProject(e.inv.projectId) || {}; return p.code || p.name || ''; };
 const stmtScope = d => d.projects.length === 1 ? d.projects[0].p.name + (d.projects[0].p.code ? ` (${d.projects[0].p.code})` : '') : `${d.projects.length} projects on this account`;
-const stmtNote = d => `This statement lists invoices issued and payments recorded up to ${fmtDate(d.to)}. All amounts are in ${d.cur} and include applicable taxes. Please let us know if any item differs from your records.`;
+const stmtNote = d => `This statement lists invoices issued and payments recorded up to ${fmtDate(d.to)}. All amounts are in ${d.cur} and include applicable taxes.${d.earlier ? ` Earlier invoices totalling ${money(d.earlier, d.cur)} (excl. tax), issued before this record began, are not listed.` : ''} Please let us know if any item differs from your records.`;
 const stmtDesc = (e, d) => e.k ? (UI.stmt.refs && e.note ? `Payment — ${e.note}` : 'Payment') : 'Invoice';
 /* company header: same details as the invoice; untouched placeholder text is never printed */
 function coLines() { const s = S.settings, D = DEFAULT_SETTINGS; return { name: s.companyName, addr: s.companyAddress === D.companyAddress ? '' : (s.companyAddress || ''), contact: [s.companyEmail, s.companyPhone, s.companyWeb].filter(Boolean).join(' · '), tax: s.companyTaxId ? `Tax / Reg. no.: ${s.companyTaxId}` : '', bank: s.bankDetails === D.bankDetails ? '' : (s.bankDetails || '') }; }
@@ -1062,7 +1263,7 @@ function viewSettings() {
     <div class="card"><div class="card-h"><h2>Quotations</h2></div><div class="card-b"><div class="fgrid">${ta('quoteAddress', 'Addresses at the top of each page', 'One per line, e.g. LB: …')}${f('signName', 'Signed by')}${f('signTitle', 'Title')}</div>${(s.qTemplates || []).length ? `<div style="margin-top:12px"><b class="small">Your saved templates</b>${s.qTemplates.map(t => `<div class="rfr"><div>${esc(t.name)}</div><button class="btn sm ghost danger" data-act="tpl-del" data-id="${esc(t.id)}">Delete</button></div>`).join('')}</div>` : ''}</div></div>
     <div class="card"><div class="card-h"><h2>Payment reminders</h2></div><div class="card-b"><div class="fgrid">${f('reminderDays', 'Warn this many days before due date', 'number')}${f('notifyEmails', 'Send reminder emails to', 'text', 'Comma-separated, e.g. charbel@…, najib@…')}</div>
       <div class="hint" style="margin-top:8px">Every weekday morning a free scheduled job emails a digest from info@outin-facade.com listing invoices due within ${num(s.reminderDays)} days and all overdue invoices${CLOUD ? '' : ' (active once the app is deployed — see setup guide)'}.</div></div></div>
-    <div class="card"><div class="card-h"><h2>Data</h2></div><div class="card-b" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="backup">Download backup (JSON)</button><label class="btn">Restore from backup<input type="file" accept=".json" data-act-file="restore" style="display:none"></label><button class="btn danger" data-act="fresh">Start fresh…</button></div></div>`;
+    <div class="card"><div class="card-h"><h2>Data</h2></div><div class="card-b" style="display:flex;gap:8px;flex-wrap:wrap"><label class="btn">Import projects<input type="file" accept=".json" data-act-file="import" style="display:none"></label><button class="btn" data-act="backup">Download backup (JSON)</button><label class="btn">Restore from backup<input type="file" accept=".json" data-act-file="restore" style="display:none"></label><button class="btn danger" data-act="fresh">Start fresh…</button></div></div>`;
 }
 
 /* ---------- tooltip ---------- */
@@ -2048,6 +2249,7 @@ const ACT = {
   'stmt-open': el => go('statement/' + el.dataset.id),
   'stmt-pdf': stmtPdf,
   ...QACT,
+  'inv-pdf': el => invoicePdf(el.dataset.id, el), opening: el => openOpening(el.dataset.id), 'sc-edit': el => openSchedTask(el.dataset.pid, el.dataset.tid),
   'q-new': () => openQuote(null),
   'q-edit': el => openQuote(el.dataset.id),
   'q-rev': el => openRevision(el.dataset.id),
@@ -2073,7 +2275,7 @@ const ACT = {
   'del-task': async el => { const p = JSON.parse(JSON.stringify(getProject(el.dataset.pid))); p.tasks = p.tasks.filter(t => t.id !== el.dataset.tid); await put('project', p); rerender(); },
   invfilter: el => { UI.invFilter = el.dataset.f; rerender(); },
   projfilter: el => { UI.projFilter = el.dataset.f; rerender(); },
-  send: el => openSend(el.dataset.id),
+  send: el => { const i = getInvoice(el.dataset.id); if (i.sched && [...i.sched.rows, ...i.sched.cos].some(r => Math.abs(taskInvoicedAmt(i.projectId, r.tid, i.id) - r.prev) > .004)) return toast('Another invoice changed this project since the draft was saved. Click Edit, check and save it again', 'err'); openSend(i.id); },
   'edit-sent': el => openSend(el.dataset.id, true),
   pay: el => openPay(el.dataset.id),
   'del-payment': async el => { if (!await ask('Remove this payment?')) return; const inv = JSON.parse(JSON.stringify(getInvoice(el.dataset.id))); inv.payments.splice(num(el.dataset.k), 1); await put('invoice', inv); rerender(); },
@@ -2083,7 +2285,7 @@ const ACT = {
     if (bad.length) return toast('Cannot restore: those items have since been invoiced again', 'err');
     await put('invoice', Object.assign({}, inv, { status: inv.sentDate ? 'sent' : 'draft' })); rerender(); },
   'delete-invoice': async el => { if (await ask('Delete this draft?')) { await del('invoice', el.dataset.id); go('invoices'); } },
-  dup: el => openDuplicate(el.dataset.id),
+  dup: el => { const i = getInvoice(el.dataset.id); if (i.sched) { UI.editor = null; toast('New invoice for the same project: enter the progress to date'); return go('new-invoice/' + i.projectId); } openDuplicate(i.id); },
   'edit-invoice': el => { UI.editor = null; go('edit-invoice/' + el.dataset.id); },
   'print-page': () => {
     if (EMBEDDED && !CLOUD) return toast('Print / Save as PDF works in the deployed app (browser print dialog).');
@@ -2125,6 +2327,9 @@ document.addEventListener('input', e => {
   else if (k === 'qsearch') { UI.qSearch = el.value; const pos = el.selectionStart; rerender(); const n = $('[data-input="qsearch"]'); n.focus(); n.setSelectionRange(pos, pos); }
   else if (k === 'projsearch') { UI.projSearch = el.value; const pos = el.selectionStart; rerender(); const n = $('[data-input="projsearch"]'); n.focus(); n.setSelectionRange(pos, pos); }
   else if (k === 'ed-pct') { E.pcts[el.dataset.tid] = el.value; updateEditorTotals(); }
+  else if (k === 'ed-cum') { E.cum[el.dataset.tid] = el.value; updateEditorTotals(); }
+  else if (k === 'ed-st') E.st[el.dataset.tid] = el.value;
+  else if (k === 'ed-prog') { E.prog[el.dataset.tid][num(el.dataset.k)] = el.value; updateEditorTotals(); }
   else if (k === 'ed-desc') E.descs[el.dataset.tid] = el.value;
   else if (k === 'ed-f') { E[el.dataset.f] = el.value; if (['taxRate', 'taxLabel'].includes(el.dataset.f)) updateEditorTotals(); }
   else if (k === 'ed-xdesc') E.extras[num(el.dataset.k)].description = el.value;
@@ -2134,6 +2339,7 @@ document.addEventListener('change', async e => {
   const el = e.target;
   if (el.dataset.actFile === 'pdoc' && el.files.length) { try { const metas = await uploadAll(el.files, 'projects'); const p = JSON.parse(JSON.stringify(getProject(el.dataset.pid))); p.documents = (p.documents || []).concat(metas.map(m => Object.assign(m, { uploadedAt: todayISO() }))); await put('project', p); toast('Uploaded'); rerender(); } catch (e) { toast('Upload failed: ' + (e.message || e), 'err'); } return; }
   if (el.dataset.actFile === 'logo' && el.files[0]) { const f = el.files[0]; if (f.size > 400000) return toast('Logo too large (max ~400 KB)', 'err'); const r = new FileReader(); r.onload = async () => { await put('settings', Object.assign({}, S.settings, { logo: r.result })); rerender(); }; r.readAsDataURL(f); return; }
+  if (el.dataset.actFile === 'import' && el.files[0]) { const f = el.files[0]; el.value = ''; return openImport(f); }
   if (el.dataset.actFile === 'restore' && el.files[0]) { const r = new FileReader(); r.onload = async () => { try { const j = JSON.parse(r.result); if (!Array.isArray(j.docs)) throw new Error('Not a backup file'); if (!await ask(`Restore ${j.docs.length} records? Existing records with the same IDs are overwritten.`)) return; for (const d of j.docs) { const list = listFor(d.kind); if (list) { const i = list.findIndex(x => x.id === d.data.id); if (i >= 0) list[i] = d.data; else list.push(d.data); } else S.settings = Object.assign({}, DEFAULT_SETTINGS, d.data); if (CLOUD) await DB.save(d.kind, d.data); } if (!CLOUD) lsSet({ docs: allDocs() }); toast('Backup restored'); render(); } catch (err) { toast('Restore failed: ' + err.message, 'err'); } }; r.readAsText(el.files[0]); return; }
   if (el.dataset.actFile === 'rfq-new' && el.files.length) return addRfqFiles(el.files);
   if (el.dataset.actFile === 'q-rfq' && el.files.length) { try { const fl = await uploadAll(el.files, 'rfq'), q = clone(getQuote(el.dataset.id)); q.rfq = Object.assign({ date: todayISO() }, q.rfq); q.rfq.files = [...(q.rfq.files || []), ...fl]; await put('quote', q); toast('Files added'); rerender(); } catch (e) { toast('Upload failed: ' + (e.message || e), 'err'); } return; }
